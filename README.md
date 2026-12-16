@@ -43,6 +43,12 @@ If Gradle reports a version problem, use the numbers shown at https://fabricmc.n
 ## Commands (client-side only)
 /bt status | intervals | stats [boss] | start <seconds> <boss> | clear [boss] | reload | dump | dumpscreen | resetstats
 
+## Which respawn time is used
+In this order: 1) an override in `config.json` (`respawnSeconds`), 2) the interval learned from a wiki page opened
+within 2 minutes of your kill, 3) the built-in list in `BuiltInTimes.java`, 4) the default (30 minutes).
+Opening a boss's wiki page always sets that boss's timer to the live countdown shown there. `/bt intervals` shows
+the number in use for every boss and where it came from.
+
 ## Message formats it understands (taken from a real latest.log)
 - Your kills: `Kraken got killed by <you>, Good job!`  (also `HydraKing`, `WrathofAthens`, ...). Boss names arrive
   without spaces; the mod treats "HydraKing", "Hydra King" and "hydra king" as the same boss.

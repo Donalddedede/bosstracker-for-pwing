@@ -82,10 +82,17 @@ public final class Tracker {
     private final Set<String> notified = new HashSet<>();
     private List<String> lastScreen = new ArrayList<>();
     private volatile List<HudLine> hudCache = List.of();
+    private final Map<String, Integer> builtinSeconds = new HashMap<>();   // key -> seconds
+    private final Map<String, String> builtinNames = new HashMap<>();      // key -> nice display name
 
     public Tracker(Config cfg) {
         this.cfg = cfg;
         this.data = loadData();
+        BuiltInTimes.SECONDS.forEach((name, secs) -> {
+            builtinSeconds.put(key(name), secs);
+            builtinNames.put(key(name), name);
+        });
+        BuiltInTimes.ALIASES.forEach((name, secs) -> builtinSeconds.put(key(name), secs));
         compile();
     }
 
@@ -157,11 +164,12 @@ public final class Tracker {
 
     /** "Hydra King", "HydraKing" and "hydra king" all become "hydraking". */
     static String key(String name) {
-        return name.replaceAll("[^\\p{L}\\p{N}]", "").toLowerCase(Locale.ROOT);
+        return name.replaceAll("\\(.*?\\)", "").replaceAll("[^\\p{L}\\p{N}]", "").toLowerCase(Locale.ROOT);
     }
 
     private void rememberName(String key, String display, boolean overwrite) {
         if (key.isEmpty()) return;
+        if (!overwrite && builtinNames.containsKey(key)) return;
         if (overwrite || !data.names.containsKey(key)) {
             data.names.put(key, display.trim());
             dirty = true;
@@ -169,7 +177,8 @@ public final class Tracker {
     }
 
     private String display(String key) {
-        return data.names.getOrDefault(key, key);
+        String nice = builtinNames.get(key);
+        return nice != null ? nice : data.names.getOrDefault(key, key);
     }
 
     // ------------------------------------------------------------------ chat parsing
@@ -347,7 +356,9 @@ public final class Tracker {
             if (key(e.getKey()).equals(key)) return e.getValue();
         }
         Long learned = data.learnedRespawn.get(key);
-        return learned != null ? learned : cfg.defaultRespawnSeconds;
+        if (learned != null) return learned;
+        Integer builtin = builtinSeconds.get(key);
+        return builtin != null ? builtin : cfg.defaultRespawnSeconds;
     }
 
     /** Called about once a second. Returns messages to show the player (timers that just finished). */
@@ -482,7 +493,9 @@ public final class Tracker {
     public List<String> intervalLines() {
         Map<String, String> shown = new TreeMap<>();
         for (String n : cfg.respawnSeconds.keySet()) shown.put(key(n), n);
+        builtinNames.forEach(shown::putIfAbsent);
         shown.putAll(data.names);
+        builtinNames.forEach(shown::put);
         for (String k : data.learnedRespawn.keySet()) shown.putIfAbsent(k, k);
         List<String> out = new ArrayList<>();
         for (Map.Entry<String, String> e : shown.entrySet()) {
@@ -499,6 +512,9 @@ public final class Tracker {
             } else if (data.learnedRespawn.containsKey(k)) {
                 secs = data.learnedRespawn.get(k);
                 source = "learned from the wiki";
+            } else if (builtinSeconds.containsKey(k)) {
+                secs = builtinSeconds.get(k);
+                source = "built-in list";
             } else {
                 secs = cfg.defaultRespawnSeconds;
                 source = "default, not known yet";

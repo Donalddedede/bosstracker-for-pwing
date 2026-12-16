@@ -50,7 +50,7 @@ public final class Config {
     /** VERIFIED (from the wiki screenshots). Applied to Boss Wiki page text, e.g. "Respawn 28m 2s". Group "time". */
     public String screenRespawnPattern = "(?i)\\brespawn\\b\\D*(?<time>\\d[\\dhms ]*)";
 
-    /** Fallback respawn time per boss in seconds (names match ignoring spaces and case). */
+    /** Your own override per boss in seconds, e.g. "Loki": 1680. Beats the wiki and the built-in list. Names ignore spaces and case. */
     public Map<String, Integer> respawnSeconds = new LinkedHashMap<>();
 
     public int defaultRespawnSeconds = 1800;
@@ -69,7 +69,6 @@ public final class Config {
         categoryPatterns.put("royal gemstone", "(?i)^\\P{L}*royal\\s+gemstone\\W+(?<item>.+)$");
         categoryPatterns.put("gemstone", "(?i)^\\P{L}*gemstone:\\s*\\P{L}*(?<item>.+)$");
         categoryPatterns.put("rune", "(?i)^\\P{L}*rune:\\s*\\P{L}*(?<item>.+?)(?:\\s*\\(.*\\))?$");
-        respawnSeconds.put("Example Boss (delete me)", 1800);
     }
 
     public static Config load() {
