@@ -217,7 +217,8 @@ public final class Tracker {
                 if ((m = e.getValue().matcher(s)).find()) {
                     Ev ev = new Ev();
                     ev.cat = e.getKey();
-                    ev.item = m.group("item").trim();
+                    // drop trailing notes such as "(saved)" or "(in your rune bag)"
+                    ev.item = m.group("item").replaceAll("\\s*\\([^)]*\\)\\s*$", "").trim();
                     addEvent(ev, now);
                     return;
                 }
