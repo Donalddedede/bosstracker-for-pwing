@@ -36,7 +36,7 @@ jobs:
               while read -r CLS; do
                 [ -z "$CLS" ] && continue
                 echo; echo "######## $CLS"
-                javap -p -cp "$J" "$CLS" 2>&1 | head -120
+                javap -p -cp "$J" "$CLS" 2>&1 | head -600
               done < inspect-classes.txt
             fi
           } > inspect.txt 2>&1 || true

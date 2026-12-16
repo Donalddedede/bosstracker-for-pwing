@@ -1,5 +1,6 @@
-net.minecraft.client.gui.Gui
-net.minecraft.client.gui.screens.dialog.DialogScreen
-net.minecraft.client.gui.screens.dialog.SimpleDialogScreen
-net.minecraft.client.gui.screens.dialog.body.DialogBodyHandlers$PlainMessageHandler
-net.minecraft.client.gui.screens.Screen
+net.minecraft.client.gui.GuiGraphicsExtractor
+net.minecraft.client.gui.components.Button
+net.minecraft.client.gui.components.Button$Builder
+net.minecraft.client.input.KeyEvent
+net.minecraft.client.gui.components.events.GuiEventListener
+net.minecraft.client.gui.components.AbstractWidget
