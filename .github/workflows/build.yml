@@ -29,21 +29,16 @@ jobs:
         if: always()
         shell: bash
         run: |
+          J=$(find ~/.gradle/caches/fabric-loom -name minecraft-client.jar | head -1)
           {
-            echo "== candidate jars =="
-            find ~/.gradle -name '*.jar' -size +15M 2>/dev/null | head -10
-            for J in $(find ~/.gradle -name '*.jar' -size +15M 2>/dev/null); do
-              if unzip -l "$J" 2>/dev/null | grep -q "net/minecraft/client/Minecraft.class"; then
-                echo; echo "######## $J"
-                echo "== Minecraft members mentioning screen/gui/player/font/user =="
-                javap -p -cp "$J" net.minecraft.client.Minecraft | grep -iE "screen|gui|font|player|getUser" | head -40
-                echo "== classes with 'dialog' in the name =="
-                unzip -l "$J" | awk '{print $4}' | grep -i "dialog" | grep "client" | head -40
-                echo "== classes under net/minecraft/client/gui/screens (top level) =="
-                unzip -l "$J" | awk '{print $4}' | grep -E "^net/minecraft/client/gui/screens/[A-Za-z]+\.class$" | head -15
-                break
-              fi
-            done
+            echo "jar: $J"
+            if [ -f inspect-classes.txt ]; then
+              while read -r CLS; do
+                [ -z "$CLS" ] && continue
+                echo; echo "######## $CLS"
+                javap -p -cp "$J" "$CLS" 2>&1 | head -120
+              done < inspect-classes.txt
+            fi
           } > inspect.txt 2>&1 || true
 
       - name: Publish jar as a release

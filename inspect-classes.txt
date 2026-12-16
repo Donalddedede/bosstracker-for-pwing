@@ -1,0 +1,5 @@
+net.minecraft.client.gui.Gui
+net.minecraft.client.gui.screens.dialog.DialogScreen
+net.minecraft.client.gui.screens.dialog.SimpleDialogScreen
+net.minecraft.client.gui.screens.dialog.body.DialogBodyHandlers$PlainMessageHandler
+net.minecraft.client.gui.screens.Screen
