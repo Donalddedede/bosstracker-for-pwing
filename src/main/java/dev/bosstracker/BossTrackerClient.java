@@ -62,7 +62,7 @@ public final class BossTrackerClient implements ClientModInitializer {
                 tracker.setPlayerName(mc.player.getName().getString());
                 nameSet = true;
             }
-            Screen s = mc.screen;
+            Screen s = mc.gui.screen();
             if (s != null && s.getClass().getName().contains(".dialog.")) {
                 if (s != watched) {
                     watched = s;
