@@ -1,0 +1,217 @@
+package dev.bosstracker;
+
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Passive client-side utility. It only READS text the game already received (chat/system messages and
+ * the text of server "dialog" screens such as the Boss Wiki that you open yourself).
+ * It never sends packets, clicks buttons, or types anything.
+ */
+public final class BossTrackerClient implements ClientModInitializer {
+    public static final Logger LOG = LoggerFactory.getLogger("bosstracker");
+
+    private static Config config;
+    private static Tracker tracker;
+
+    private int tick;
+    private boolean nameSet;
+    private Screen watched;
+    private int openTicks;
+
+    @Override
+    public void onInitializeClient() {
+        config = Config.load();
+        tracker = new Tracker(config);
+
+        // 1) Read incoming messages (server "system" messages and normal chat).
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            if (!overlay) tracker.onMessage(message.getString());
+        });
+        ClientReceiveMessageEvents.CHAT.register((message, signed, sender, params, time) ->
+                tracker.onMessage(message.getString()));
+
+        // 2) Once per tick: watch for opened wiki screens, update timers, autosave.
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            tick++;
+            if (!nameSet && mc.player != null) {
+                tracker.setPlayerName(mc.player.getName().getString());
+                nameSet = true;
+            }
+            Screen s = mc.screen;
+            if (s != null && s.getClass().getName().contains(".dialog.")) {
+                if (s != watched) {
+                    watched = s;
+                    openTicks = 0;
+                } else {
+                    openTicks++;
+                }
+                // Look shortly after it opens, and once more in case the layout was rebuilt.
+                if (openTicks == 3 || openTicks == 20) scanDialog(s);
+            } else {
+                watched = null;
+            }
+            if (tick % 5 == 0) tracker.refreshHud();
+            if (tick % 20 == 0 && mc.player != null) {
+                for (String note : tracker.tickSecond()) {
+                    mc.player.sendSystemMessage(Component.literal("[BossTracker] " + note));
+                }
+            }
+            if (tick % 600 == 0) tracker.save();
+        });
+
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> tracker.save());
+
+        // 3) Draw the timers on screen (only reads cached text, so it is cheap every frame).
+        HudElementRegistry.attachElementAfter(
+                VanillaHudElements.HOTBAR,
+                Identifier.fromNamespaceAndPath("bosstracker", "timers"),
+                BossTrackerClient::drawHud);
+
+        // 4) Commands, all handled locally on your client. Never sent to the server.
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(root("bosstracker"));
+            dispatcher.register(root("bt"));
+        });
+    }
+
+    private static void drawHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+        Minecraft mc = Minecraft.getInstance();
+        if (!config.showHud || mc.player == null || mc.gui.hud.isHidden()) return;
+        int y = config.hudY;
+        for (Tracker.HudLine line : tracker.hudLines()) {
+            graphics.text(mc.font, line.text(), config.hudX, y, line.color(), true);
+            y += 10;
+        }
+    }
+
+    // ------------------------------------------------------------------ wiki screen reading
+
+    private void scanDialog(Screen screen) {
+        List<String> texts = new ArrayList<>();
+        List<String> debug = new ArrayList<>();
+        String title = Tracker.strip(screen.getTitle().getString());
+        debug.add("SCREEN CLASS: " + screen.getClass().getName());
+        debug.add("TITLE: " + title);
+        walk(screen.children(), texts, debug, 0);
+        tracker.onWikiScreen(title, texts, debug);
+    }
+
+    /** Collect the text of every widget on the screen, descending into containers (e.g. the scroll area). */
+    private static void walk(List<? extends GuiEventListener> children, List<String> texts, List<String> debug, int depth) {
+        if (depth > 8) return;
+        String pad = "  ".repeat(depth + 1);
+        for (GuiEventListener child : children) {
+            String name = child.getClass().getSimpleName();
+            if (child instanceof AbstractWidget widget) {
+                String text = Tracker.strip(widget.getMessage().getString());
+                debug.add(pad + name + (text.isEmpty() ? "" : ": " + text));
+                if (!text.isEmpty()) texts.add(text);
+            } else {
+                debug.add(pad + name);
+            }
+            if (child instanceof ContainerEventHandler container) {
+                walk(container.children(), texts, debug, depth + 1);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ commands
+
+    private static LiteralArgumentBuilder<FabricClientCommandSource> root(String name) {
+        return ClientCommands.literal(name)
+                .then(ClientCommands.literal("status").executes(c -> {
+                    tracker.statusLines().forEach(l -> reply(c.getSource(), l));
+                    return 1;
+                }))
+                .then(ClientCommands.literal("intervals").executes(c -> {
+                    tracker.intervalLines().forEach(l -> reply(c.getSource(), l));
+                    return 1;
+                }))
+                .then(ClientCommands.literal("stats")
+                        .executes(c -> {
+                            tracker.statsLines(null).forEach(l -> reply(c.getSource(), l));
+                            return 1;
+                        })
+                        .then(ClientCommands.argument("boss", StringArgumentType.greedyString()).executes(c -> {
+                            tracker.statsLines(StringArgumentType.getString(c, "boss"))
+                                    .forEach(l -> reply(c.getSource(), l));
+                            return 1;
+                        })))
+                .then(ClientCommands.literal("start")
+                        .then(ClientCommands.argument("seconds", IntegerArgumentType.integer(1))
+                                .then(ClientCommands.argument("boss", StringArgumentType.greedyString()).executes(c -> {
+                                    String boss = StringArgumentType.getString(c, "boss");
+                                    int secs = IntegerArgumentType.getInteger(c, "seconds");
+                                    tracker.startTimer(boss, secs * 1000L);
+                                    reply(c.getSource(), "Timer started for " + boss + " (" + Tracker.fmt(secs * 1000L) + ").");
+                                    return 1;
+                                }))))
+                .then(ClientCommands.literal("clear")
+                        .executes(c -> {
+                            tracker.clearTimers();
+                            reply(c.getSource(), "All timers cleared.");
+                            return 1;
+                        })
+                        .then(ClientCommands.argument("boss", StringArgumentType.greedyString()).executes(c -> {
+                            String boss = StringArgumentType.getString(c, "boss");
+                            reply(c.getSource(), tracker.clearTimer(boss) ? "Cleared " + boss + "." : "No timer named " + boss + ".");
+                            return 1;
+                        })))
+                .then(ClientCommands.literal("reload").executes(c -> {
+                    config = Config.load();
+                    tracker.reload(config);
+                    reply(c.getSource(), "Config reloaded.");
+                    return 1;
+                }))
+                .then(ClientCommands.literal("dump").executes(c -> {
+                    try {
+                        reply(c.getSource(), "Last chat lines saved to " + tracker.dumpChat());
+                    } catch (Exception e) {
+                        reply(c.getSource(), "Could not write file: " + e.getMessage());
+                    }
+                    return 1;
+                }))
+                .then(ClientCommands.literal("dumpscreen").executes(c -> {
+                    try {
+                        reply(c.getSource(), "Last wiki screen saved to " + tracker.dumpScreen());
+                    } catch (Exception e) {
+                        reply(c.getSource(), "Could not write file: " + e.getMessage());
+                    }
+                    return 1;
+                }))
+                .then(ClientCommands.literal("resetstats").executes(c -> {
+                    tracker.resetStats();
+                    reply(c.getSource(), "Drop statistics reset.");
+                    return 1;
+                }));
+    }
+
+    private static void reply(FabricClientCommandSource src, String msg) {
+        src.sendFeedback(Component.literal(msg));
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "bosstracker",
+  "version": "${version}",
+  "name": "Boss Tracker",
+  "description": "Client-side utility: boss respawn timers, drop statistics and ruble buff timer. Passive, offline, no network access.",
+  "authors": ["You"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.bosstracker.BossTrackerClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

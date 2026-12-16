@@ -1,0 +1,562 @@
+package dev.bosstracker;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Holds all state: respawn timers, drop statistics, ruble buff. Reads text, writes only to
+ * .minecraft/config/bosstracker/. Contains no network, process or reflection code.
+ *
+ * Bosses are identified by a "key" (lower-case letters and digits only), so the chat name "HydraKing",
+ * the wiki name "Hydra King" and a typed "hydra king" are all the same boss.
+ */
+public final class Tracker {
+    public static final Path DIR = FabricLoader.getInstance().getConfigDir().resolve("bosstracker");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final Pattern QTY = Pattern.compile("^(?<name>.*?)\\s*\u00d7\\s*(?<qty>\\d+)$");
+    private static final long PENDING_MAX_AGE_MS = 15_000L;
+
+    public static final class BossStats {
+        public int kills;
+        public int sinceGem;                 // kills since the last plain "gemstone" drop (wiki: pity after 5)
+        public double rubles;
+        public Map<String, Integer> drops = new TreeMap<>();       // item -> total quantity
+        public Map<String, Integer> categories = new TreeMap<>();  // gemstone / rune ... -> count
+        public Map<String, Integer> categoryItems = new TreeMap<>(); // "gemstone: Sunfire Ruby" -> count
+    }
+
+    public static final class Data {
+        public Map<String, BossStats> bosses = new TreeMap<>();     // key -> stats
+        public Map<String, String> names = new HashMap<>();         // key -> display name
+        public Map<String, Long> timers = new LinkedHashMap<>();    // key -> epoch ms when it respawns
+        public Map<String, Long> learnedRespawn = new LinkedHashMap<>(); // key -> full interval in seconds
+        public long buffEndsAt;
+        public String lastBoss;                                     // key of your latest own kill
+        public long lastBossAt;
+    }
+
+    public record HudLine(String text, int color) {}
+
+    /** One loot line waiting to be credited to a boss. */
+    private static final class Ev {
+        long time;
+        String cat;     // null for a plain rare drop or rubles
+        String item;    // item name, null for rubles
+        int qty = 1;
+        double rubles;
+        boolean claimed;
+    }
+
+    private Config cfg;
+    private Data data;
+    private boolean dirty;
+    private String playerName = "";
+
+    private Pattern death, rareDrop, rubles, buffStart, buffEnd, screenResp;
+    private final Map<String, Pattern> categories = new LinkedHashMap<>();
+    private final Deque<String> recentChat = new ArrayDeque<>();
+    private final List<Ev> pending = new ArrayList<>();
+    private final Map<String, Long> lastKillSeen = new HashMap<>();
+    private final Set<String> notified = new HashSet<>();
+    private List<String> lastScreen = new ArrayList<>();
+    private volatile List<HudLine> hudCache = List.of();
+
+    public Tracker(Config cfg) {
+        this.cfg = cfg;
+        this.data = loadData();
+        compile();
+    }
+
+    // ------------------------------------------------------------------ setup
+
+    public void reload(Config newCfg) {
+        this.cfg = newCfg;
+        compile();
+    }
+
+    /** Called by the client once the player exists. A name set in config.json takes priority. */
+    public void setPlayerName(String name) {
+        this.playerName = name == null ? "" : name;
+    }
+
+    private void compile() {
+        death = pat(cfg.bossDeathPattern);
+        rareDrop = pat(cfg.rareDropPattern);
+        rubles = pat(cfg.rublesPattern);
+        buffStart = pat(cfg.buffStartPattern);
+        buffEnd = pat(cfg.buffEndPattern);
+        screenResp = pat(cfg.screenRespawnPattern);
+        categories.clear();
+        cfg.categoryPatterns.forEach((name, rx) -> {
+            Pattern p = pat(rx);
+            if (p != null) categories.put(name, p);
+        });
+    }
+
+    private static Pattern pat(String regex) {
+        try {
+            return regex == null || regex.isBlank() ? null : Pattern.compile(regex);
+        } catch (Exception e) {
+            BossTrackerClient.LOG.warn("Bad pattern in config: {}", regex);
+            return null;
+        }
+    }
+
+    private static Data loadData() {
+        Path file = DIR.resolve("data.json");
+        try {
+            Files.createDirectories(DIR);
+            if (Files.exists(file)) {
+                Data d = GSON.fromJson(Files.readString(file), Data.class);
+                if (d != null) return d;
+            }
+        } catch (Exception e) {
+            BossTrackerClient.LOG.warn("Could not read data.json, starting fresh", e);
+        }
+        return new Data();
+    }
+
+    public void save() {
+        if (!dirty) return;
+        try {
+            Files.createDirectories(DIR);
+            Files.writeString(DIR.resolve("data.json"), GSON.toJson(data));
+            dirty = false;
+        } catch (Exception e) {
+            BossTrackerClient.LOG.warn("Could not write data.json", e);
+        }
+    }
+
+    // ------------------------------------------------------------------ names
+
+    public static String strip(String s) {
+        return s.replaceAll("\u00a7.", "").replaceAll("\\s+", " ").trim();
+    }
+
+    /** "Hydra King", "HydraKing" and "hydra king" all become "hydraking". */
+    static String key(String name) {
+        return name.replaceAll("[^\\p{L}\\p{N}]", "").toLowerCase(Locale.ROOT);
+    }
+
+    private void rememberName(String key, String display, boolean overwrite) {
+        if (key.isEmpty()) return;
+        if (overwrite || !data.names.containsKey(key)) {
+            data.names.put(key, display.trim());
+            dirty = true;
+        }
+    }
+
+    private String display(String key) {
+        return data.names.getOrDefault(key, key);
+    }
+
+    // ------------------------------------------------------------------ chat parsing
+
+    /** Called for every chat or system message the client receives. Purely passive. */
+    public void onMessage(String raw) {
+        String s = strip(raw);
+        if (s.isEmpty()) return;
+        long now = System.currentTimeMillis();
+
+        recentChat.addLast(LocalTime.now().format(CLOCK) + " | " + s);
+        while (recentChat.size() > 400) recentChat.removeFirst();
+
+        try {
+            Matcher m;
+            if (buffEnd != null && buffEnd.matcher(s).find()) {
+                data.buffEndsAt = 0;
+                dirty = true;
+            }
+            if (buffStart != null && (m = buffStart.matcher(s)).find()) {
+                long secs = parseDuration(m.group("time"));
+                if (secs > 0) {
+                    data.buffEndsAt = now + secs * 1000L;
+                    dirty = true;
+                }
+            }
+            if (death != null && (m = death.matcher(s)).find()) {
+                recordKill(m.group("boss"), optionalGroup(m, "killer"), now);
+                return;
+            }
+            if (rareDrop != null && (m = rareDrop.matcher(s)).find()) {
+                for (Ev ev : parseItems(m.group("items"))) addEvent(ev, now);
+                return;
+            }
+            for (Map.Entry<String, Pattern> e : categories.entrySet()) {
+                if ((m = e.getValue().matcher(s)).find()) {
+                    Ev ev = new Ev();
+                    ev.cat = e.getKey();
+                    ev.item = m.group("item").trim();
+                    addEvent(ev, now);
+                    return;
+                }
+            }
+            if (rubles != null && (m = rubles.matcher(s)).find()) {
+                Ev ev = new Ev();
+                ev.rubles = Double.parseDouble(m.group("amount").replace(",", ""));
+                addEvent(ev, now);
+            }
+        } catch (Exception e) {
+            // Most likely a pattern missing its named group, or a number that did not parse.
+            BossTrackerClient.LOG.warn("Pattern problem on line \"{}\": {}", s, e.toString());
+        }
+    }
+
+    private static String optionalGroup(Matcher m, String name) {
+        try {
+            return m.group(name);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** "A, B x10, C (saved)" -> events. Also copes with items glued together after a quantity. */
+    private static List<Ev> parseItems(String list) {
+        List<Ev> out = new ArrayList<>();
+        for (String part : list.split(",\\s*")) {
+            for (String piece : part.split("(?<=\u00d7\\d{1,4})\\s+(?=\\S)")) {
+                String sub = piece.trim().replaceAll("\\s*\\(saved\\)\\s*$", "");
+                int qty = 1;
+                Matcher q = QTY.matcher(sub);
+                if (q.find()) {
+                    sub = q.group("name");
+                    qty = Integer.parseInt(q.group("qty"));
+                }
+                sub = sub.replaceAll("^[^\\p{L}\\p{N}\\[]+|[^\\p{L}\\p{N}\\])!.']+$", "").trim();
+                if (sub.isEmpty()) continue;
+                Ev ev = new Ev();
+                ev.item = sub;
+                ev.qty = qty;
+                out.add(ev);
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ kills and loot
+
+    private void recordKill(String bossRaw, String killer, long now) {
+        String key = key(bossRaw);
+        if (key.isEmpty()) return;
+        Long seen = lastKillSeen.get(key);
+        if (seen != null && now - seen < cfg.dedupeSeconds * 1000L) return;
+        lastKillSeen.put(key, now);
+
+        rememberName(key, bossRaw, false);
+        startTimerKey(key, respawnFor(key) * 1000L);   // any kill of this boss restarts its timer
+
+        String me = !cfg.playerName.isBlank() ? cfg.playerName : playerName;
+        boolean mine = me.isBlank() || killer == null || killer.toLowerCase(Locale.ROOT).contains(me.toLowerCase(Locale.ROOT));
+        if (!mine) return;
+
+        data.lastBoss = key;
+        data.lastBossAt = now;
+        BossStats bs = stats(key);
+        bs.kills++;
+        bs.sinceGem++;
+        // Loot lines often arrive a moment BEFORE the kill message, so claim recent unclaimed ones.
+        for (Ev ev : pending) {
+            if (!ev.claimed && now - ev.time <= cfg.attributionBeforeSeconds * 1000L) apply(bs, ev);
+        }
+        dirty = true;
+    }
+
+    private void addEvent(Ev ev, long now) {
+        ev.time = now;
+        if (data.lastBoss != null && now - data.lastBossAt <= cfg.attributionWindowSeconds * 1000L) {
+            apply(stats(data.lastBoss), ev);
+            return;
+        }
+        pending.add(ev);
+        pending.removeIf(p -> now - p.time > PENDING_MAX_AGE_MS || p.claimed);
+    }
+
+    private void apply(BossStats bs, Ev ev) {
+        ev.claimed = true;
+        if (ev.cat != null) {
+            bs.categories.merge(ev.cat, 1, Integer::sum);
+            bs.categoryItems.merge(ev.cat + ": " + ev.item, 1, Integer::sum);
+            if (ev.cat.equals("gemstone")) bs.sinceGem = 0;
+        } else if (ev.item != null) {
+            bs.drops.merge(ev.item, ev.qty, Integer::sum);
+        } else {
+            bs.rubles += ev.rubles;
+        }
+        dirty = true;
+    }
+
+    private BossStats stats(String key) {
+        BossStats bs = data.bosses.get(key);
+        if (bs == null) {
+            bs = new BossStats();
+            data.bosses.put(key, bs);
+            dirty = true;
+        }
+        return bs;
+    }
+
+    // ------------------------------------------------------------------ timers
+
+    public void startTimer(String boss, long durationMs) {
+        String key = key(boss);
+        rememberName(key, boss, false);
+        startTimerKey(key, durationMs);
+    }
+
+    private void startTimerKey(String key, long durationMs) {
+        data.timers.put(key, System.currentTimeMillis() + durationMs);
+        notified.remove(key);
+        dirty = true;
+    }
+
+    public void clearTimers() {
+        data.timers.clear();
+        dirty = true;
+    }
+
+    public boolean clearTimer(String boss) {
+        boolean removed = data.timers.remove(key(boss)) != null;
+        if (removed) dirty = true;
+        return removed;
+    }
+
+    private long respawnFor(String key) {
+        for (Map.Entry<String, Integer> e : cfg.respawnSeconds.entrySet()) {
+            if (key(e.getKey()).equals(key)) return e.getValue();
+        }
+        Long learned = data.learnedRespawn.get(key);
+        return learned != null ? learned : cfg.defaultRespawnSeconds;
+    }
+
+    /** Called about once a second. Returns messages to show the player (timers that just finished). */
+    public List<String> tickSecond() {
+        long now = System.currentTimeMillis();
+        List<String> out = new ArrayList<>();
+        Iterator<Map.Entry<String, Long>> it = data.timers.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Long> e = it.next();
+            if (now >= e.getValue() && notified.add(e.getKey())) out.add(display(e.getKey()) + " should have respawned.");
+            if (now > e.getValue() + 60_000L) {
+                it.remove();
+                notified.remove(e.getKey());
+                dirty = true;
+            }
+        }
+        if (data.buffEndsAt > 0 && now > data.buffEndsAt + 5_000L) {
+            data.buffEndsAt = 0;
+            dirty = true;
+        }
+        return out;
+    }
+
+    /** Rebuild the on-screen lines (call a few times per second, not every frame). */
+    public void refreshHud() {
+        hudCache = buildHudLines();
+    }
+
+    public List<HudLine> hudLines() {
+        return hudCache;
+    }
+
+    private List<HudLine> buildHudLines() {
+        long now = System.currentTimeMillis();
+        List<HudLine> out = new ArrayList<>();
+        if (data.buffEndsAt > now) out.add(new HudLine("Ruble buff: " + fmt(data.buffEndsAt - now), 0xFFFFAA00));
+        data.timers.entrySet().stream().sorted(Map.Entry.comparingByValue()).forEach(e -> {
+            long rem = e.getValue() - now;
+            String name = display(e.getKey());
+            if (rem > 0) out.add(new HudLine(name + ": " + fmt(rem), 0xFFFFFFFF));
+            else out.add(new HudLine(name + ": RESPAWNED", 0xFF55FF55));
+        });
+        return out;
+    }
+
+    // ------------------------------------------------------------------ wiki screens
+
+    /**
+     * Called when a server "dialog" screen (the Boss Wiki) is opened. The page text is searched for a
+     * respawn countdown such as "Respawn 28m 2s". The wiki shows the time left right now, so the
+     * page title (the boss name) gets a timer that ends exactly then.
+     */
+    public void onWikiScreen(String title, List<String> texts, List<String> debug) {
+        List<String> all = new ArrayList<>(debug);
+        all.add("---- TEXT FOUND ON SCREEN ----");
+        all.addAll(texts);
+        lastScreen = all;
+        String key = key(title);
+        if (screenResp == null || key.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        for (String block : texts) {
+            for (String line : block.split("\\R")) {
+                Matcher m = screenResp.matcher(line);
+                if (!m.find()) continue;
+                long secs;
+                try {
+                    secs = parseDuration(m.group("time"));
+                } catch (Exception e) {
+                    continue; // pattern has no "time" group
+                }
+                if (secs <= 0) continue;
+                rememberName(key, title, true);   // the wiki spelling ("Hydra King") is the nicest
+                startTimerKey(key, secs * 1000L);
+                // If this page was opened right after your kill, the countdown is nearly the full interval.
+                if (key.equals(data.lastBoss) && now - data.lastBossAt < 120_000L) {
+                    data.learnedRespawn.put(key, secs + (now - data.lastBossAt) / 1000L);
+                }
+                return;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ reports
+
+    public List<String> statsLines(String bossFilter) {
+        List<String> out = new ArrayList<>();
+        if (data.bosses.isEmpty()) {
+            out.add("No data yet. Kill a boss, or check /bt dump to confirm the patterns match.");
+            return out;
+        }
+        if (bossFilter == null) {
+            Map<String, Integer> catTotals = new TreeMap<>();
+            int totalKills = 0;
+            for (Map.Entry<String, BossStats> e : data.bosses.entrySet()) {
+                BossStats bs = e.getValue();
+                totalKills += bs.kills;
+                bs.categories.forEach((k, v) -> catTotals.merge(k, v, Integer::sum));
+                int items = bs.drops.values().stream().mapToInt(Integer::intValue).sum();
+                out.add(display(e.getKey()) + ": " + bs.kills + " kills, " + items + " rare items, "
+                        + String.format(Locale.ROOT, "%.0f", bs.kills > 0 ? bs.rubles / bs.kills : 0) + " rubles/kill");
+            }
+            final int kills = totalKills;
+            catTotals.forEach((k, v) -> out.add("All bosses, " + k + ": " + v + " in " + kills + " kills ("
+                    + String.format(Locale.ROOT, "%.3f", kills > 0 ? (double) v / kills : 0) + " per kill)"));
+            return out;
+        }
+        String f = key(bossFilter);
+        for (Map.Entry<String, BossStats> e : data.bosses.entrySet()) {
+            if (!e.getKey().contains(f)) continue;
+            BossStats bs = e.getValue();
+            out.add(display(e.getKey()) + ": " + bs.kills + " kills, "
+                    + String.format(Locale.ROOT, "%.0f", bs.rubles) + " rubles total ("
+                    + String.format(Locale.ROOT, "%.0f", bs.kills > 0 ? bs.rubles / bs.kills : 0) + " per kill)");
+            bs.drops.forEach((item, n) -> out.add("  " + item + ": " + n + " total"));
+            bs.categories.forEach((cat, n) -> out.add("  [" + cat + "] " + n + " ("
+                    + String.format(Locale.ROOT, "%.1f", bs.kills > 0 ? 100.0 * n / bs.kills : 0) + "% of kills)"));
+            bs.categoryItems.forEach((item, n) -> out.add("    " + item + " x" + n));
+            out.add("  kills since last gemstone: " + bs.sinceGem + " (wiki: pity bonus starts after 5)");
+        }
+        if (out.isEmpty()) out.add("No boss matching \"" + bossFilter + "\".");
+        return out;
+    }
+
+    public List<String> statusLines() {
+        List<String> out = new ArrayList<>();
+        for (HudLine l : buildHudLines()) out.add(l.text());
+        if (out.isEmpty()) out.add("No active timers.");
+        return out;
+    }
+
+    /** One line per known boss: the respawn time the mod would use, and where that number came from. */
+    public List<String> intervalLines() {
+        Map<String, String> shown = new TreeMap<>();
+        for (String n : cfg.respawnSeconds.keySet()) shown.put(key(n), n);
+        shown.putAll(data.names);
+        for (String k : data.learnedRespawn.keySet()) shown.putIfAbsent(k, k);
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, String> e : shown.entrySet()) {
+            String k = e.getKey();
+            Integer fromConfig = null;
+            for (Map.Entry<String, Integer> c : cfg.respawnSeconds.entrySet()) {
+                if (key(c.getKey()).equals(k)) fromConfig = c.getValue();
+            }
+            long secs;
+            String source;
+            if (fromConfig != null) {
+                secs = fromConfig;
+                source = "from config.json";
+            } else if (data.learnedRespawn.containsKey(k)) {
+                secs = data.learnedRespawn.get(k);
+                source = "learned from the wiki";
+            } else {
+                secs = cfg.defaultRespawnSeconds;
+                source = "default, not known yet";
+            }
+            out.add(e.getValue() + ": " + fmt(secs * 1000L) + " (" + source + ")");
+        }
+        if (out.isEmpty()) out.add("No bosses seen yet. Default respawn: " + fmt(cfg.defaultRespawnSeconds * 1000L) + ".");
+        return out;
+    }
+
+    public void resetStats() {
+        data.bosses.clear();
+        dirty = true;
+    }
+
+    // ------------------------------------------------------------------ diagnostics (local files only)
+
+    public Path dumpChat() throws IOException {
+        Files.createDirectories(DIR);
+        Path p = DIR.resolve("chat-dump.txt");
+        Files.write(p, new ArrayList<>(recentChat));
+        return p;
+    }
+
+    public Path dumpScreen() throws IOException {
+        Files.createDirectories(DIR);
+        Path p = DIR.resolve("screen-dump.txt");
+        Files.write(p, lastScreen);
+        return p;
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** Understands "15 minutes", "1h 30m", "28m 2s", "14:32", "90s". Returns -1 if nothing recognisable. */
+    public static long parseDuration(String text) {
+        if (text == null) return -1;
+        String t = text.trim().toLowerCase(Locale.ROOT);
+        Matcher clock = Pattern.compile("(\\d+):(\\d{2})(?::(\\d{2}))?").matcher(t);
+        if (clock.find()) {
+            long a = Long.parseLong(clock.group(1));
+            long b = Long.parseLong(clock.group(2));
+            return clock.group(3) == null ? a * 60 + b : a * 3600 + b * 60 + Long.parseLong(clock.group(3));
+        }
+        Matcher m = Pattern.compile("(\\d+)\\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\\b").matcher(t);
+        long total = 0;
+        boolean any = false;
+        while (m.find()) {
+            any = true;
+            long n = Long.parseLong(m.group(1));
+            char unit = m.group(2).charAt(0);
+            total += unit == 'h' ? n * 3600 : unit == 'm' ? n * 60 : n;
+        }
+        return any ? total : -1;
+    }
+
+    public static String fmt(long ms) {
+        long s = Math.max(0, ms / 1000);
+        long h = s / 3600, m = (s % 3600) / 60, sec = s % 60;
+        return h > 0 ? String.format("%d:%02d:%02d", h, m, sec) : String.format("%d:%02d", m, sec);
+    }
+}

@@ -1,0 +1,67 @@
+# Boss Tracker (client-side Fabric mod, Minecraft 26.3)
+
+A small, passive utility. It reads text your game has already received and shows timers and statistics.
+
+## What it does
+- **Respawn timers from the Boss Wiki.** Open a boss's wiki page and the mod reads the live line
+  "Respawn 28m 2s" and starts a countdown for that boss, shown on the HUD. Go back and open the page again
+  to refresh it.
+- Also starts a countdown when a boss-death chat message appears (needs the death pattern in config.json).
+- Tracks "rare drop" messages per boss and builds drop-rate statistics (`/bt stats`).
+- Groups drops into categories (royal gemstone / gemstone / rune by default) for averages.
+- Counts kills since your last plain gemstone, to compare with the wiki's pity rule.
+- Adds up ruble rewards per boss for rubles-per-kill averages.
+- Tracks the ruble buff from its start and expiry chat messages.
+
+## What it does NOT do (and how to check)
+- No network access of any kind. No update checker, analytics or telemetry.
+- Sends nothing to the server: no packets, no button clicks, no typed commands. Commands starting with
+  `/bt` or `/bosstracker` are handled on your own client.
+- No process launching, no reflection API, no dynamic class loading, no obfuscation.
+- Only reads/writes files inside `.minecraft/config/bosstracker/`.
+
+To verify yourself, from the project folder run:
+
+    grep -rniE "java\.net|HttpClient|Socket|ProcessBuilder|Runtime\.getRuntime|java\.lang\.reflect|ClassLoader|Class\.forName|ClientPlayNetworking|https?://" src/
+
+It should print nothing. The whole mod is three files: `Config.java`, `Tracker.java`, `BossTrackerClient.java`.
+Its only dependencies are Fabric Loader and Fabric API.
+
+## Build (Minecraft 26.3, Java 25)
+1. Install JDK 25 (for example Eclipse Temurin 25).
+2. Download the official Fabric template for your version: https://github.com/FabricMC/fabric-example-mod
+   (switch to branch `26.3`, then Code > Download ZIP).
+3. From the template, copy ONLY `gradlew`, `gradlew.bat` and the `gradle` folder into this project's folder.
+   (Do not copy its `src` or `build.gradle`: the template splits client code into a separate source set, this
+   project keeps everything in `src/main`.)
+4. Open a terminal in this folder and run `gradlew build` (Windows) or `./gradlew build`.
+5. The jar appears in `build/libs/`. Use the one WITHOUT `-sources` in its name and put it in
+   `.minecraft/mods/` together with Fabric API.
+The version numbers in `gradle.properties` match a Fabric Loader 0.20.1 / Fabric API 0.165.0+26.3 install.
+If Gradle reports a version problem, use the numbers shown at https://fabricmc.net/develop for 26.3.
+
+## Commands (client-side only)
+/bt status | intervals | stats [boss] | start <seconds> <boss> | clear [boss] | reload | dump | dumpscreen | resetstats
+
+## Message formats it understands (taken from a real latest.log)
+- Your kills: `Kraken got killed by <you>, Good job!`  (also `HydraKing`, `WrathofAthens`, ...). Boss names arrive
+  without spaces; the mod treats "HydraKing", "Hydra King" and "hydra king" as the same boss.
+- Rare drops: `Rare drop: Soul Dust x8, Lesser Soul Dust x27, Legendary Mysterious Chest` (a list with quantities).
+- Single loot lines: `Gemstone: <name>` and `Rune: <name> (in your rune bag)`.
+- Rubles: `You loot 121.0 Rubles.`
+- Wiki page text: `Respawn 28m 2s`.
+
+## Still guesses (not in the log yet)
+- The ruble buff start and expiry messages, and the Royal Gemstone line. Run the booster command once, then `/bt dump`,
+  and edit `buffStartPattern`, `buffEndPattern` and `categoryPatterns` in config.json.
+
+## How loot is credited
+Loot lines that arrive up to 3 seconds before, or 5 seconds after, your kill message are credited to that boss
+(they often arrive a moment before it). This includes drops from the boss's minions. Adjust
+`attributionBeforeSeconds` / `attributionWindowSeconds` in config.json. Only YOUR kills are counted for statistics;
+the mod detects your name automatically (or set `playerName`). Timers start for any boss-kill message you receive.
+
+## Troubleshooting
+- Run `/bt dump` and open `config/bosstracker/chat-dump.txt` to see exactly what lines the mod received.
+- Open a boss wiki page, wait a second, then `/bt dumpscreen` and open `screen-dump.txt` to see the text it found.
+Note: dumps contain recent chat from other players. Remove anything private before sharing them.

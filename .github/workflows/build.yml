@@ -1,0 +1,49 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Build
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew build --console=plain --stacktrace 2>&1 | tee build.log
+
+      - name: Publish jar as a release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la build/libs
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest build/libs/*.jar --title "Boss Tracker (latest build)" \
+            --notes "Built automatically from the source in this repository. Commit: ${{ github.sha }}"
+
+      - name: Save build log to the ci-logs branch
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p /tmp/logpub
+          cp build.log /tmp/logpub/build.log 2>/dev/null || echo "no build.log" > /tmp/logpub/build.log
+          cd /tmp/logpub
+          git init -q
+          git checkout -q -b ci-logs
+          git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -q -m "build log for ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-logs
