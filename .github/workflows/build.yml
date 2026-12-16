@@ -25,6 +25,27 @@ jobs:
           chmod +x gradlew
           ./gradlew build --console=plain --stacktrace 2>&1 | tee build.log
 
+      - name: Inspect Minecraft classes (diagnostic only)
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "== candidate jars =="
+            find ~/.gradle -name '*.jar' -size +15M 2>/dev/null | head -10
+            for J in $(find ~/.gradle -name '*.jar' -size +15M 2>/dev/null); do
+              if unzip -l "$J" 2>/dev/null | grep -q "net/minecraft/client/Minecraft.class"; then
+                echo; echo "######## $J"
+                echo "== Minecraft members mentioning screen/gui/player/font/user =="
+                javap -p -cp "$J" net.minecraft.client.Minecraft | grep -iE "screen|gui|font|player|getUser" | head -40
+                echo "== classes with 'dialog' in the name =="
+                unzip -l "$J" | awk '{print $4}' | grep -i "dialog" | grep "client" | head -40
+                echo "== classes under net/minecraft/client/gui/screens (top level) =="
+                unzip -l "$J" | awk '{print $4}' | grep -E "^net/minecraft/client/gui/screens/[A-Za-z]+\.class$" | head -15
+                break
+              fi
+            done
+          } > inspect.txt 2>&1 || true
+
       - name: Publish jar as a release
         if: success()
         env:
@@ -41,6 +62,7 @@ jobs:
         run: |
           mkdir -p /tmp/logpub
           cp build.log /tmp/logpub/build.log 2>/dev/null || echo "no build.log" > /tmp/logpub/build.log
+          cp inspect.txt /tmp/logpub/inspect.txt 2>/dev/null || true
           cd /tmp/logpub
           git init -q
           git checkout -q -b ci-logs
