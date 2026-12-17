@@ -1,8 +1,8 @@
-net.minecraft.client.multiplayer.MultiPlayerGameMode
-net.minecraft.world.inventory.ContainerInput
-net.minecraft.world.inventory.ClickType
-net.minecraft.world.inventory.InventoryMenu
-net.minecraft.world.inventory.AbstractContainerMenu
-net.minecraft.world.item.ItemStack
-net.minecraft.world.entity.player.Inventory
-net.minecraft.client.player.LocalPlayer
+net.minecraft.client.gui.GuiGraphicsExtractor
+org.joml.Matrix3x2fStack
+net.minecraft.client.gui.Font
+net.minecraft.client.input.MouseButtonEvent
+net.minecraft.client.input.KeyEvent
+net.minecraft.client.gui.screens.Screen
+net.minecraft.client.gui.components.events.GuiEventListener
+net.minecraft.client.gui.components.AbstractWidget

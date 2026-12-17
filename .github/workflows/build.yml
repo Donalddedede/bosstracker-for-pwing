@@ -30,13 +30,14 @@ jobs:
         shell: bash
         run: |
           J=$(find ~/.gradle/caches/fabric-loom -name minecraft-client.jar | head -1)
+          JOML=$(find ~/.gradle -name "joml-*.jar" ! -name "*sources*" | head -1)
           {
             echo "jar: $J"
             if [ -f inspect-classes.txt ]; then
               while read -r CLS; do
                 [ -z "$CLS" ] && continue
                 echo; echo "######## $CLS"
-                javap -p -cp "$J" "$CLS" 2>&1 | head -600
+                javap -p -cp "$J:$JOML" "$CLS" 2>&1 | head -600
               done < inspect-classes.txt
             fi
           } > inspect.txt 2>&1 || true
