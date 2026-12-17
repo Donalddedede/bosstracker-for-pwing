@@ -92,9 +92,10 @@ public final class BossTrackerClient implements ClientModInitializer {
             } else {
                 watched = null;
             }
-            if (tick % 5 == 0) {
-                tracker.refreshHud();
+            if (tick % 5 == 0) tracker.refreshHud();
+            if (tick % Math.max(1, config.hotbarCheckTicks) == 0) {
                 checkHotbar(mc);
+                if (config.autoRestoreHotbar) HOTBAR.autoCheck(mc, tick);
             }
             if (tick % 20 == 0 && mc.player != null) {
                 for (String note : tracker.tickSecond()) {
@@ -135,7 +136,8 @@ public final class BossTrackerClient implements ClientModInitializer {
             resetHotbarState();
             return;
         }
-        if (++mismatchSamples < 2) return;   // ignore a single blip while the inventory syncs
+        // With the default once-a-second cadence one sample is enough; a faster cadence needs two to skip a sync blip.
+        if (++mismatchSamples < (config.hotbarCheckTicks >= 10 ? 1 : 2)) return;
         hotbarOut = true;
 
         if (config.hotbarAutoRestore && !autoGaveUp) {
@@ -164,7 +166,7 @@ public final class BossTrackerClient implements ClientModInitializer {
             return;
         }
 
-        if (!hotbarAlerted && !HOTBAR.isRestoring()) {
+        if (!hotbarAlerted && !HOTBAR.isRestoring() && !config.autoRestoreHotbar) {
             hotbarAlerted = true;
             mc.player.sendSystemMessage(Component.literal("[BossTracker] Your hotbar is out of order (" + bad
                     + " slot(s)). Type /bt hotbar restore to fix it, or /bt hotbar save to keep the new layout."));
@@ -318,6 +320,20 @@ public final class BossTrackerClient implements ClientModInitializer {
                     reply(c.getSource(), HOTBAR.restore(Minecraft.getInstance()));
                     return 1;
                 }))
+                .then(ClientCommands.literal("auto")
+                        .then(ClientCommands.literal("on").executes(c -> {
+                            config.autoRestoreHotbar = true;
+                            config.save();
+                            reply(c.getSource(), "Hotbar auto-restore ON. It checks every " + config.hotbarCheckTicks
+                                    + " ticks, waits for the hotbar to settle, then sends a few spaced swaps (max 3 tries).");
+                            return 1;
+                        }))
+                        .then(ClientCommands.literal("off").executes(c -> {
+                            config.autoRestoreHotbar = false;
+                            config.save();
+                            reply(c.getSource(), "Hotbar auto-restore OFF. The mod only warns you now.");
+                            return 1;
+                        })))
                 .then(ClientCommands.literal("show").executes(c -> {
                     reply(c.getSource(), HOTBAR.show());
                     return 1;

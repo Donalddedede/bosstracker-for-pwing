@@ -23,10 +23,20 @@ final class HotbarKeeper {
     private static final Gson GSON = new Gson();
     private static final Path FILE = Tracker.DIR.resolve("hotbar.json");
     private static final int SLOTS = 9;
+    /** Ticks between two swap clicks (20 ticks = 1 second), so the server never sees a burst. */
+    private static final int SWAP_SPACING_TICKS = 4;
+    /** Automatic mode: at most this many restore attempts per scramble, this many ticks apart. */
+    private static final int MAX_ATTEMPTS = 3;
+    private static final int ATTEMPT_GAP_TICKS = 100;
 
     private String[] layout = new String[SLOTS];
     private final Deque<int[]> swaps = new ArrayDeque<>();   // {hotbar slot A, hotbar slot B}
     private int totalSwaps;
+    private int cooldown;
+    private String[] lastSnapshot;
+    private int attempts;
+    private int nextAttemptTick;
+    private boolean gaveUp;
     private int delayTicks = 4;
     private int wait;
 
@@ -74,10 +84,47 @@ final class HotbarKeeper {
     /** How many saved slots currently hold a different item. Read-only: changes nothing. */
     int mismatches(Minecraft mc) {
         if (mc.player == null) return 0;
-        String[] cur = current(mc);
+        return countMismatch(current(mc));
+    }
+
+    private int countMismatch(String[] cur) {
         int n = 0;
         for (int i = 0; i < SLOTS; i++) if (!layout[i].isEmpty() && !cur[i].equals(layout[i])) n++;
         return n;
+    }
+
+    /**
+     * Automatic mode, called once per check interval (default once a second) ONLY when the player turned it on.
+     * Reading the hotbar is free. It acts only when (1) the hotbar differs from the saved layout, (2) it has not
+     * changed since the previous check (so a scramble that is still happening is left alone), (3) no screen is open.
+     * Then it queues the minimum number of swaps, which tick() sends 4 ticks apart. At most 3 attempts per scramble,
+     * 5 seconds apart. If items are missing or it keeps getting scrambled, it stops and tells the player.
+     */
+    void autoCheck(Minecraft mc, int tickNo) {
+        if (mc.player == null || mc.gameMode == null || mc.gui.screen() != null || !hasLayout() || isRestoring()) return;
+        String[] cur = current(mc);
+        boolean stable = lastSnapshot != null && java.util.Arrays.equals(lastSnapshot, cur);
+        lastSnapshot = cur;
+        if (countMismatch(cur) == 0) {
+            attempts = 0;
+            gaveUp = false;
+            return;
+        }
+        if (gaveUp || !stable || tickNo < nextAttemptTick) return;
+        if (attempts >= MAX_ATTEMPTS) {
+            gaveUp = true;
+            mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    "[BossTracker] Auto-restore stopped after " + MAX_ATTEMPTS + " tries. Fix it by hand or use /bt hotbar restore."));
+            return;
+        }
+        attempts++;
+        nextAttemptTick = tickNo + ATTEMPT_GAP_TICKS;
+        restore(mc);
+        if (swaps.isEmpty()) {
+            gaveUp = true;
+            mc.player.sendSystemMessage(net.minecraft.network.chat.Component.literal(
+                    "[BossTracker] Auto-restore cannot fix the hotbar (a saved item is not in it). Use /bt hotbar show to see the saved layout."));
+        }
     }
 
     String save(Minecraft mc) {
@@ -166,7 +213,12 @@ final class HotbarKeeper {
             wait--;
             return;
         }
+        if (cooldown > 0) {
+            cooldown--;
+            return;
+        }
         int[] s = swaps.poll();
+        cooldown = SWAP_SPACING_TICKS - 1;
         wait = delayTicks - 1;
         // "Swap" click: exchanges the stack in menu slot (36 + A) with hotbar slot B.
         mc.gameMode.handleContainerInput(InventoryMenu.CONTAINER_ID, InventoryMenu.USE_ROW_SLOT_START + s[0], s[1],
