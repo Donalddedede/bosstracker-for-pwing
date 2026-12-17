@@ -37,6 +37,7 @@ public final class BossTrackerClient implements ClientModInitializer {
 
     private static Config config;
     private static Tracker tracker;
+    private static final HotbarKeeper HOTBAR = new HotbarKeeper();
 
     private static volatile boolean openGui;
 
@@ -60,6 +61,7 @@ public final class BossTrackerClient implements ClientModInitializer {
         // 2) Once per tick: watch for opened wiki screens, update timers, autosave.
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             tick++;
+            HOTBAR.tick(mc);
             if (!nameSet && mc.player != null) {
                 tracker.setPlayerName(mc.player.getName().getString());
                 nameSet = true;
@@ -158,6 +160,8 @@ public final class BossTrackerClient implements ClientModInitializer {
                     tracker.intervalLines().forEach(l -> reply(c.getSource(), l));
                     return 1;
                 }))
+                .then(hotbarNode("hotbar"))
+                .then(hotbarNode("hand"))
                 .then(ClientCommands.literal("gui").executes(c -> {
                     openGui = true;
                     return 1;
@@ -221,6 +225,27 @@ public final class BossTrackerClient implements ClientModInitializer {
                 .then(ClientCommands.literal("resetstats").executes(c -> {
                     tracker.resetStats();
                     reply(c.getSource(), "Drop statistics reset.");
+                    return 1;
+                }));
+    }
+
+    /** /bt hotbar save | restore | show | clear   (also available as /bt hand ...) */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> hotbarNode(String name) {
+        return ClientCommands.literal(name)
+                .then(ClientCommands.literal("save").executes(c -> {
+                    reply(c.getSource(), HOTBAR.save(Minecraft.getInstance()));
+                    return 1;
+                }))
+                .then(ClientCommands.literal("restore").executes(c -> {
+                    reply(c.getSource(), HOTBAR.restore(Minecraft.getInstance()));
+                    return 1;
+                }))
+                .then(ClientCommands.literal("show").executes(c -> {
+                    reply(c.getSource(), HOTBAR.show());
+                    return 1;
+                }))
+                .then(ClientCommands.literal("clear").executes(c -> {
+                    reply(c.getSource(), HOTBAR.clear());
                     return 1;
                 }));
     }

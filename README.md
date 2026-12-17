@@ -1,6 +1,7 @@
 # Boss Tracker (client-side Fabric mod, Minecraft 26.3)
 
-A small, passive utility. It reads text your game has already received and shows timers and statistics.
+A small client-side utility. It reads text your game has already received and shows timers and statistics.
+The one exception is the optional hotbar restore command described below.
 
 ## What it does
 - **Respawn timers from the Boss Wiki.** Open a boss's wiki page and the mod reads the live line
@@ -15,8 +16,11 @@ A small, passive utility. It reads text your game has already received and shows
 
 ## What it does NOT do (and how to check)
 - No network access of any kind. No update checker, analytics or telemetry.
-- Sends nothing to the server: no packets, no button clicks, no typed commands. Commands starting with
-  `/bt` or `/bosstracker` are handled on your own client.
+- Sends nothing to the server on its own. Commands starting with `/bt` or `/bosstracker` are handled on your own
+  client. The ONE exception is `/bt hotbar restore` (alias `/bt hand restore`): only when you type it, the mod sends
+  ordinary "swap slot" inventory clicks to put hotbar items back where you saved them (`HotbarKeeper.java`, one
+  `handleContainerInput` call). It never runs automatically and only moves items inside your own hotbar.
+  Check your server's rules before using it.
 - No process launching, no reflection API, no dynamic class loading, no obfuscation.
 - Only reads/writes files inside `.minecraft/config/bosstracker/`.
 
@@ -42,6 +46,12 @@ If Gradle reports a version problem, use the numbers shown at https://fabricmc.n
 
 ## Commands (client-side only)
 /bt status | intervals | stats (opens the statistics window; also /bt gui) | stats <boss> (chat) | textstats | start <seconds> <boss> | clear [boss] | reload | dump | dumpscreen | resetstats
+
+## Hotbar layout (for servers that scramble your hotbar)
+- `/bt hotbar save` remembers what is in each of the 9 hotbar slots (by item name, ignoring digits).
+- `/bt hotbar restore` swaps items back into their saved slots, one swap per tick. `/bt hotbar show` and
+  `/bt hotbar clear` list or forget the saved layout. `/bt hand ...` works the same way.
+- Only slots that had an item when you saved are enforced. Items in your main inventory are never touched.
 
 ## Which respawn time is used
 In this order: 1) an override in `config.json` (`respawnSeconds`), 2) the interval learned from a wiki page opened

@@ -3,7 +3,7 @@
   "id": "bosstracker",
   "version": "${version}",
   "name": "Boss Tracker",
-  "description": "Client-side utility: boss respawn timers, drop statistics and ruble buff timer. Passive, offline, no network access.",
+  "description": "Client-side utility: boss respawn timers, drop statistics and ruble buff timer. Offline, no network access. Optional hotbar restore command sends normal inventory swaps only when typed.",
   "authors": ["You"],
   "license": "MIT",
   "environment": "client",
