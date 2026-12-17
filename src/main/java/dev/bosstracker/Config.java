@@ -61,6 +61,9 @@ public final class Config {
     /** Ignore a second death message for the same boss within this many seconds. */
     public int dedupeSeconds = 5;
 
+    /** Show a warning (chat once, plus a HUD line) when your hotbar no longer matches the saved layout. Read-only. */
+    public boolean hotbarAlert = true;
+
     public boolean showHud = true;
     public int hudX = 6;
     public int hudY = 6;

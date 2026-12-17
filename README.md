@@ -3,6 +3,8 @@
 A small client-side utility. It reads text your game has already received and shows timers and statistics.
 The one exception is the optional hotbar restore command described below.
 
+See FEATURES.md for a plain-language list of every feature and command.
+
 ## What it does
 - **Respawn timers from the Boss Wiki.** Open a boss's wiki page and the mod reads the live line
   "Respawn 28m 2s" and starts a countdown for that boss, shown on the HUD. Go back and open the page again
@@ -49,6 +51,7 @@ If Gradle reports a version problem, use the numbers shown at https://fabricmc.n
 
 ## Hotbar layout (for servers that scramble your hotbar)
 - `/bt hotbar save` remembers what is in each of the 9 hotbar slots (by item name, ignoring digits).
+- The mod shows a warning (chat once, plus a HUD line) when the hotbar no longer matches. It never fixes it by itself.
 - `/bt hotbar restore` swaps items back into their saved slots, one swap per tick. `/bt hotbar show` and
   `/bt hotbar clear` list or forget the saved layout. `/bt hand ...` works the same way.
 - Only slots that had an item when you saved are enforced. Items in your main inventory are never touched.

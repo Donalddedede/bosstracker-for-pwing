@@ -1,0 +1,69 @@
+# Boss Tracker: what this mod does
+
+Client-side Fabric mod for Minecraft 26.3. Everything below runs on your own computer. The whole source is three
+small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerClient.java`), the statistics window
+(`StatsScreen.java`) and the hotbar helper (`HotbarKeeper.java`).
+
+## Features
+
+**1. Boss respawn timers**
+- Starts a countdown when your chat shows a boss kill (`<Boss> got killed by <you>`).
+- Opening a boss's wiki page reads the live "Respawn 28m 2s" line and sets that boss's timer to match.
+- Timers are drawn on the HUD, and a chat note appears when a boss should have respawned.
+- Timers survive restarting the game.
+- Respawn time used, in order: your `config.json` override, the time learned from the wiki right after a kill,
+  the built-in list (`BuiltInTimes.java`), then 30 minutes. `/bt intervals` shows each boss and its source.
+- Boss names are matched ignoring spaces, case and (parentheses), so HydraKing = Hydra King.
+
+**2. Statistics** (only your own kills, since the mod was installed)
+- Kills, rare drops with quantities, gemstones, runes, royal gemstones, rubles (total and per kill), and
+  kills since your last gemstone (the wiki's pity rule).
+- `/bt stats` opens a chest-style window with a boss list and item icons. Chat versions are available too.
+- Loot lines within 3 seconds before or 5 seconds after your kill message are credited to that boss.
+  This includes drops from the boss's minions, so ruble averages are approximate.
+
+**3. Ruble buff timer**
+- Starts a countdown from the buff-start message and clears it on the expiry message.
+- Status: the message wording has not been confirmed on the real server yet.
+
+**4. Wiki screen reader**
+- Reads the visible text of server "dialog" screens you open yourself (the Boss Wiki) to find respawn times.
+- It never clicks anything on those screens.
+
+**5. Hotbar layout helper**
+- `/bt hotbar save` remembers which item sits in each hotbar slot (by item name, digits ignored).
+- A read-only check warns you (one chat message, plus a HUD line) when your hotbar no longer matches.
+- `/bt hotbar restore` swaps items back into their saved slots when YOU type it, one swap per tick, inside your own
+  hotbar only. It does nothing automatically. `/bt hand ...` is an alias.
+
+**6. Diagnostics**
+- `/bt dump` saves the last chat lines the mod received. `/bt dumpscreen` saves the text it found on the last wiki
+  screen. Both are written to local files so patterns can be corrected.
+
+## Commands
+| Command | What it does |
+|---|---|
+| `/bt status` | Active timers |
+| `/bt intervals` | Respawn time in use per boss and where it came from |
+| `/bt stats` or `/bt gui` | Open the statistics window |
+| `/bt stats <boss>` | One boss, in chat |
+| `/bt textstats` | All-boss summary, in chat |
+| `/bt start <seconds> <boss>` | Start a timer by hand |
+| `/bt clear [boss]` | Clear one or all timers |
+| `/bt hotbar save / restore / show / clear` | Hotbar layout (alias: `/bt hand ...`) |
+| `/bt reload` | Re-read `config.json` |
+| `/bt dump`, `/bt dumpscreen` | Diagnostic files |
+| `/bt resetstats` | Erase drop statistics |
+
+## What it never does
+- No internet access: no update checks, analytics or telemetry. Nothing is uploaded anywhere.
+- Writes only inside `.minecraft/config/bosstracker/` (config, saved data, hotbar layout, diagnostic dumps).
+- Sends nothing to the server by itself. The only thing it can ever send is the hotbar swap clicks from
+  `/bt hotbar restore`, and only at the moment you type that command. Check your server's rules before using it.
+- No hidden code: no process launching, reflection or dynamic loading. Anyone can check with the `grep` command in
+  the README.
+
+## Known limits
+- Built for Minecraft 26.3 with Fabric Loader 0.20.x and Fabric API.
+- Ruble buff and Royal Gemstone messages are unconfirmed guesses until seen in a real log.
+- Kills by other players are not counted. Boss names missing from the built-in list use the wiki or 30 minutes.

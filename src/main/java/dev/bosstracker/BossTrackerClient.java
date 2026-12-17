@@ -41,6 +41,9 @@ public final class BossTrackerClient implements ClientModInitializer {
 
     private static volatile boolean openGui;
 
+    private static volatile boolean hotbarOut;
+    private int mismatchSamples;
+    private boolean hotbarAlerted;
     private int tick;
     private boolean nameSet;
     private Screen watched;
@@ -83,7 +86,10 @@ public final class BossTrackerClient implements ClientModInitializer {
             } else {
                 watched = null;
             }
-            if (tick % 5 == 0) tracker.refreshHud();
+            if (tick % 5 == 0) {
+                tracker.refreshHud();
+                checkHotbar(mc);
+            }
             if (tick % 20 == 0 && mc.player != null) {
                 for (String note : tracker.tickSecond()) {
                     mc.player.sendSystemMessage(Component.literal("[BossTracker] " + note));
@@ -107,6 +113,33 @@ public final class BossTrackerClient implements ClientModInitializer {
         });
     }
 
+    /**
+     * Read-only check: tells you when the hotbar no longer matches the saved layout. It changes nothing; fixing it
+     * is up to you (/bt hotbar restore). One chat notice per scramble, plus a HUD line while it lasts.
+     */
+    private void checkHotbar(Minecraft mc) {
+        if (!config.hotbarAlert || mc.player == null || !HOTBAR.hasLayout()) {
+            hotbarOut = false;
+            mismatchSamples = 0;
+            hotbarAlerted = false;
+            return;
+        }
+        int bad = HOTBAR.mismatches(mc);
+        if (bad == 0) {
+            hotbarOut = false;
+            mismatchSamples = 0;
+            hotbarAlerted = false;
+            return;
+        }
+        if (++mismatchSamples < 2) return;   // ignore a single blip while the inventory syncs
+        hotbarOut = true;
+        if (!hotbarAlerted && !HOTBAR.isRestoring()) {
+            hotbarAlerted = true;
+            mc.player.sendSystemMessage(Component.literal("[BossTracker] Your hotbar is out of order (" + bad
+                    + " slot(s)). Type /bt hotbar restore to fix it, or /bt hotbar save to keep the new layout."));
+        }
+    }
+
     private static void drawHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         if (!config.showHud || mc.player == null || mc.gui.hud.isHidden()) return;
@@ -114,6 +147,9 @@ public final class BossTrackerClient implements ClientModInitializer {
         for (Tracker.HudLine line : tracker.hudLines()) {
             graphics.text(mc.font, line.text(), config.hudX, y, line.color(), true);
             y += 10;
+        }
+        if (hotbarOut) {
+            graphics.text(mc.font, "Hotbar out of order: /bt hotbar restore", config.hudX, y, 0xFFFF5555, true);
         }
     }
 

@@ -51,6 +51,24 @@ final class HotbarKeeper {
         return cur;
     }
 
+    boolean hasLayout() {
+        for (String s : layout) if (!s.isEmpty()) return true;
+        return false;
+    }
+
+    boolean isRestoring() {
+        return !swaps.isEmpty();
+    }
+
+    /** How many saved slots currently hold a different item. Read-only: changes nothing. */
+    int mismatches(Minecraft mc) {
+        if (mc.player == null) return 0;
+        String[] cur = current(mc);
+        int n = 0;
+        for (int i = 0; i < SLOTS; i++) if (!layout[i].isEmpty() && !cur[i].equals(layout[i])) n++;
+        return n;
+    }
+
     String save(Minecraft mc) {
         if (mc.player == null) return "Not in a world.";
         layout = current(mc);
