@@ -21,7 +21,8 @@ See FEATURES.md for a plain-language list of every feature and command.
 - Sends nothing to the server on its own. Commands starting with `/bt` or `/bosstracker` are handled on your own
   client. The ONE exception is `/bt hotbar restore` (alias `/bt hand restore`): only when you type it, the mod sends
   ordinary "swap slot" inventory clicks to put hotbar items back where you saved them (`HotbarKeeper.java`, one
-  `handleContainerInput` call). It never runs automatically and only moves items inside your own hotbar.
+  `handleContainerInput` call). It only moves items inside your own hotbar. It runs automatically ONLY if you turn on
+  `/bt hotbar auto on` (off by default), and then gently: see the hotbar section.
   Check your server's rules before using it.
 - No process launching, no reflection API, no dynamic class loading, no obfuscation.
 - Only reads/writes files inside `.minecraft/config/bosstracker/`.
@@ -51,7 +52,11 @@ If Gradle reports a version problem, use the numbers shown at https://fabricmc.n
 
 ## Hotbar layout (for servers that scramble your hotbar)
 - `/bt hotbar save` remembers what is in each of the 9 hotbar slots (by item name, ignoring digits).
-- The mod shows a warning (chat once, plus a HUD line) when the hotbar no longer matches. It never fixes it by itself.
+- The mod shows a warning (chat once, plus a HUD line) when the hotbar no longer matches.
+- `/bt hotbar auto on` (off by default) also restores it automatically, designed to put little load on the server: it
+  waits until the hotbar has stopped changing for about half a second, uses the fewest swaps needed, waits
+  `hotbarSwapDelayTicks` (default 4) between clicks, tries at most `hotbarAutoMaxAttempts` (3) times per scramble with
+  `hotbarAutoCooldownSeconds` (5) between tries, then gives up and warns you.
 - `/bt hotbar restore` swaps items back into their saved slots, one swap per tick. `/bt hotbar show` and
   `/bt hotbar clear` list or forget the saved layout. `/bt hand ...` works the same way.
 - Only slots that had an item when you saved are enforced. Items in your main inventory are never touched.

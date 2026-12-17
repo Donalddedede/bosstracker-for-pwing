@@ -27,6 +27,8 @@ final class HotbarKeeper {
     private String[] layout = new String[SLOTS];
     private final Deque<int[]> swaps = new ArrayDeque<>();   // {hotbar slot A, hotbar slot B}
     private int totalSwaps;
+    private int delayTicks = 4;
+    private int wait;
 
     HotbarKeeper() {
         for (int i = 0; i < SLOTS; i++) layout[i] = "";
@@ -49,6 +51,15 @@ final class HotbarKeeper {
         String[] cur = new String[SLOTS];
         for (int i = 0; i < SLOTS; i++) cur[i] = sig(mc.player.getInventory().getItem(i));
         return cur;
+    }
+
+    void setDelay(int ticks) {
+        delayTicks = Math.max(1, ticks);
+    }
+
+    /** A fingerprint of the current hotbar, used to see whether it has stopped changing. */
+    String currentKey(Minecraft mc) {
+        return mc.player == null ? "" : String.join("\u0001", current(mc));
     }
 
     boolean hasLayout() {
@@ -115,6 +126,7 @@ final class HotbarKeeper {
 
         String[] cur = current(mc);
         swaps.clear();
+        wait = 0;
         int missing = 0;
         for (int i = 0; i < SLOTS; i++) {
             if (layout[i].isEmpty() || cur[i].equals(layout[i])) continue;
@@ -150,7 +162,12 @@ final class HotbarKeeper {
             swaps.clear();   // something changed (screen opened, left the world): stop safely
             return;
         }
+        if (wait > 0) {
+            wait--;
+            return;
+        }
         int[] s = swaps.poll();
+        wait = delayTicks - 1;
         // "Swap" click: exchanges the stack in menu slot (36 + A) with hotbar slot B.
         mc.gameMode.handleContainerInput(InventoryMenu.CONTAINER_ID, InventoryMenu.USE_ROW_SLOT_START + s[0], s[1],
                 ContainerInput.SWAP, mc.player);

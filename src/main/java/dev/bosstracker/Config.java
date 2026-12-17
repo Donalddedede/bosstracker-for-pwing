@@ -64,6 +64,15 @@ public final class Config {
     /** Show a warning (chat once, plus a HUD line) when your hotbar no longer matches the saved layout. Read-only. */
     public boolean hotbarAlert = true;
 
+    /** Restore the hotbar automatically after a scramble (off by default; /bt hotbar auto on|off). */
+    public boolean hotbarAutoRestore = false;
+    /** Ticks (20 per second) between two swap clicks. Higher = gentler on the server. */
+    public int hotbarSwapDelayTicks = 4;
+    /** Give up after this many automatic attempts for one scramble. */
+    public int hotbarAutoMaxAttempts = 3;
+    /** Minimum seconds between automatic attempts. */
+    public int hotbarAutoCooldownSeconds = 5;
+
     public boolean showHud = true;
     public int hudX = 6;
     public int hudY = 6;
