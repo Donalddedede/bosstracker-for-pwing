@@ -1,6 +1,8 @@
-net.minecraft.client.gui.GuiGraphicsExtractor
-net.minecraft.client.gui.components.Button
-net.minecraft.client.gui.components.Button$Builder
-net.minecraft.client.input.KeyEvent
-net.minecraft.client.gui.components.events.GuiEventListener
-net.minecraft.client.gui.components.AbstractWidget
+net.minecraft.client.multiplayer.MultiPlayerGameMode
+net.minecraft.world.inventory.ContainerInput
+net.minecraft.world.inventory.ClickType
+net.minecraft.world.inventory.InventoryMenu
+net.minecraft.world.inventory.AbstractContainerMenu
+net.minecraft.world.item.ItemStack
+net.minecraft.world.entity.player.Inventory
+net.minecraft.client.player.LocalPlayer
