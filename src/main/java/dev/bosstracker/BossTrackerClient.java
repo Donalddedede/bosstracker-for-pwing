@@ -43,11 +43,6 @@ public final class BossTrackerClient implements ClientModInitializer {
 
     private static volatile boolean hotbarOut;
     private int mismatchSamples;
-    private String lastMismatchKey = "";
-    private int stableSamples;
-    private int autoAttempts;
-    private long lastAutoAt;
-    private boolean autoGaveUp;
     private boolean hotbarAlerted;
     private int tick;
     private boolean nameSet;
@@ -58,7 +53,6 @@ public final class BossTrackerClient implements ClientModInitializer {
     public void onInitializeClient() {
         config = Config.load();
         tracker = new Tracker(config);
-        HOTBAR.setDelay(config.hotbarSwapDelayTicks);
 
         // 1) Read incoming messages (server "system" messages and normal chat).
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
@@ -70,7 +64,7 @@ public final class BossTrackerClient implements ClientModInitializer {
         // 2) Once per tick: watch for opened wiki screens, update timers, autosave.
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             tick++;
-            HOTBAR.tick(mc);
+            HOTBAR.tick(mc, config.hotbarSwapDelayTicks);
             if (!nameSet && mc.player != null) {
                 tracker.setPlayerName(mc.player.getName().getString());
                 nameSet = true;
@@ -95,7 +89,7 @@ public final class BossTrackerClient implements ClientModInitializer {
             if (tick % 5 == 0) tracker.refreshHud();
             if (tick % Math.max(1, config.hotbarCheckTicks) == 0) {
                 checkHotbar(mc);
-                if (config.autoRestoreHotbar) HOTBAR.autoCheck(mc, tick);
+                if (config.autoRestoreHotbar) HOTBAR.autoCheck(mc, tick, config);
             }
             if (tick % 20 == 0 && mc.player != null) {
                 for (String note : tracker.tickSecond()) {
@@ -121,51 +115,23 @@ public final class BossTrackerClient implements ClientModInitializer {
     }
 
     /**
-     * Watches the hotbar against the saved layout. By default it only warns you (one chat message plus a HUD line).
-     * If you turned on /bt hotbar auto, it also restores the layout, gently: only after the hotbar has stopped
-     * changing for about half a second, at most hotbarAutoMaxAttempts times per scramble, with a cooldown between
-     * attempts and a pause between the individual swap clicks.
+     * Compares the hotbar with the saved layout once per check interval (default 20 ticks = 1 second). This only
+     * reads, so it costs the server nothing. It warns you with one chat message plus a HUD line. Putting items back
+     * automatically is a separate opt-in step (HotbarKeeper.autoCheck).
      */
     private void checkHotbar(Minecraft mc) {
         if (!config.hotbarAlert || mc.player == null || !HOTBAR.hasLayout()) {
-            resetHotbarState();
+            clearHotbarWarning();
             return;
         }
         int bad = HOTBAR.mismatches(mc);
         if (bad == 0) {
-            resetHotbarState();
+            clearHotbarWarning();
             return;
         }
         // With the default once-a-second cadence one sample is enough; a faster cadence needs two to skip a sync blip.
         if (++mismatchSamples < (config.hotbarCheckTicks >= 10 ? 1 : 2)) return;
         hotbarOut = true;
-
-        if (config.hotbarAutoRestore && !autoGaveUp) {
-            if (HOTBAR.isRestoring()) return;
-            String key = HOTBAR.currentKey(mc);
-            if (key.equals(lastMismatchKey)) stableSamples++;
-            else {
-                stableSamples = 0;
-                lastMismatchKey = key;
-            }
-            long now = System.currentTimeMillis();
-            if (stableSamples >= 2 && mc.gui.screen() == null) {
-                if (autoAttempts >= config.hotbarAutoMaxAttempts) {
-                    autoGaveUp = true;
-                    mc.player.sendSystemMessage(Component.literal("[BossTracker] Auto-restore gave up after "
-                            + autoAttempts + " tries. Use /bt hotbar restore, or /bt hotbar save to keep this layout."));
-                } else if (now - lastAutoAt >= config.hotbarAutoCooldownSeconds * 1000L) {
-                    autoAttempts++;
-                    lastAutoAt = now;
-                    stableSamples = 0;
-                    String msg = HOTBAR.restore(mc);
-                    mc.player.sendSystemMessage(Component.literal("[BossTracker] " + msg));
-                    if (!HOTBAR.isRestoring()) autoGaveUp = true;   // nothing it can move (item missing?)
-                }
-            }
-            return;
-        }
-
         if (!hotbarAlerted && !HOTBAR.isRestoring() && !config.autoRestoreHotbar) {
             hotbarAlerted = true;
             mc.player.sendSystemMessage(Component.literal("[BossTracker] Your hotbar is out of order (" + bad
@@ -173,14 +139,10 @@ public final class BossTrackerClient implements ClientModInitializer {
         }
     }
 
-    private void resetHotbarState() {
+    private void clearHotbarWarning() {
         hotbarOut = false;
         mismatchSamples = 0;
         hotbarAlerted = false;
-        lastMismatchKey = "";
-        stableSamples = 0;
-        autoAttempts = 0;
-        autoGaveUp = false;
     }
 
     private static void drawHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
@@ -282,8 +244,7 @@ public final class BossTrackerClient implements ClientModInitializer {
                 .then(ClientCommands.literal("reload").executes(c -> {
                     config = Config.load();
                     tracker.reload(config);
-                    HOTBAR.setDelay(config.hotbarSwapDelayTicks);
-                    reply(c.getSource(), "Config reloaded.");
+                                reply(c.getSource(), "Config reloaded.");
                     return 1;
                 }))
                 .then(ClientCommands.literal("dump").executes(c -> {
@@ -309,7 +270,7 @@ public final class BossTrackerClient implements ClientModInitializer {
                 }));
     }
 
-    /** /bt hotbar save | restore | show | clear   (also available as /bt hand ...) */
+    /** /bt hotbar save | restore | show | clear | auto [on|off]   (also available as /bt hand ...) */
     private static LiteralArgumentBuilder<FabricClientCommandSource> hotbarNode(String name) {
         return ClientCommands.literal(name)
                 .then(ClientCommands.literal("save").executes(c -> {
@@ -320,12 +281,27 @@ public final class BossTrackerClient implements ClientModInitializer {
                     reply(c.getSource(), HOTBAR.restore(Minecraft.getInstance()));
                     return 1;
                 }))
+                .then(ClientCommands.literal("show").executes(c -> {
+                    reply(c.getSource(), HOTBAR.show());
+                    return 1;
+                }))
+                .then(ClientCommands.literal("clear").executes(c -> {
+                    reply(c.getSource(), HOTBAR.clear());
+                    return 1;
+                }))
                 .then(ClientCommands.literal("auto")
+                        .executes(c -> {
+                            reply(c.getSource(), "Hotbar auto-restore is " + (config.autoRestoreHotbar ? "ON" : "OFF")
+                                    + ". Use /bt hotbar auto on or off.");
+                            return 1;
+                        })
                         .then(ClientCommands.literal("on").executes(c -> {
                             config.autoRestoreHotbar = true;
                             config.save();
-                            reply(c.getSource(), "Hotbar auto-restore ON. It checks every " + config.hotbarCheckTicks
-                                    + " ticks, waits for the hotbar to settle, then sends a few spaced swaps (max 3 tries).");
+                            reply(c.getSource(), "Hotbar auto-restore ON. Checks every " + config.hotbarCheckTicks
+                                    + " ticks; after a scramble settles it sends the fewest swaps needed, "
+                                    + config.hotbarSwapDelayTicks + " ticks apart (max " + config.hotbarAutoMaxAttempts
+                                    + " tries, " + config.hotbarAutoCooldownSeconds + " s apart).");
                             return 1;
                         }))
                         .then(ClientCommands.literal("off").executes(c -> {
@@ -333,35 +309,7 @@ public final class BossTrackerClient implements ClientModInitializer {
                             config.save();
                             reply(c.getSource(), "Hotbar auto-restore OFF. The mod only warns you now.");
                             return 1;
-                        })))
-                .then(ClientCommands.literal("show").executes(c -> {
-                    reply(c.getSource(), HOTBAR.show());
-                    return 1;
-                }))
-                .then(ClientCommands.literal("auto")
-                        .executes(c -> {
-                            reply(c.getSource(), "Hotbar auto-restore is " + (config.hotbarAutoRestore ? "ON" : "OFF")
-                                    + ". Use /bt hotbar auto on or off.");
-                            return 1;
-                        })
-                        .then(ClientCommands.literal("on").executes(c -> {
-                            config.hotbarAutoRestore = true;
-                            config.save();
-                            reply(c.getSource(), "Hotbar auto-restore ON: after a scramble settles, the saved layout is restored"
-                                    + " (max " + config.hotbarAutoMaxAttempts + " tries, " + config.hotbarSwapDelayTicks
-                                    + " ticks between swaps).");
-                            return 1;
-                        }))
-                        .then(ClientCommands.literal("off").executes(c -> {
-                            config.hotbarAutoRestore = false;
-                            config.save();
-                            reply(c.getSource(), "Hotbar auto-restore OFF. You will only get a warning.");
-                            return 1;
-                        })))
-                .then(ClientCommands.literal("clear").executes(c -> {
-                    reply(c.getSource(), HOTBAR.clear());
-                    return 1;
-                }));
+                        })));
     }
 
     private static void reply(FabricClientCommandSource src, String msg) {

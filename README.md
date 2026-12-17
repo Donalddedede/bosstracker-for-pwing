@@ -53,11 +53,11 @@ If Gradle reports a version problem, use the numbers shown at https://fabricmc.n
 ## Hotbar layout (for servers that scramble your hotbar)
 - `/bt hotbar save` remembers what is in each of the 9 hotbar slots (by item name, ignoring digits).
 - The mod shows a warning (chat once, plus a HUD line) when the hotbar no longer matches.
-- `/bt hotbar auto on` (off by default) also restores it automatically, designed to put little load on the server: it
-  waits until the hotbar has stopped changing for about half a second, uses the fewest swaps needed, waits
-  `hotbarSwapDelayTicks` (default 4) between clicks, tries at most `hotbarAutoMaxAttempts` (3) times per scramble with
-  `hotbarAutoCooldownSeconds` (5) between tries, then gives up and warns you.
-- `/bt hotbar restore` swaps items back into their saved slots, one swap per tick. `/bt hotbar show` and
+- `/bt hotbar auto on` (off by default) also restores it automatically. It checks once a second (`hotbarCheckTicks`),
+  acts only when the hotbar differs from the saved layout and has not changed since the previous check, sends the
+  fewest swaps needed `hotbarSwapDelayTicks` (default 4) ticks apart, and tries at most `hotbarAutoMaxAttempts` (3)
+  times per scramble, `hotbarAutoCooldownSeconds` (5) apart, before giving up and telling you.
+- `/bt hotbar restore` swaps items back into their saved slots, a few ticks apart. `/bt hotbar show` and
   `/bt hotbar clear` list or forget the saved layout. `/bt hand ...` works the same way.
 - Only slots that had an item when you saved are enforced. Items in your main inventory are never touched.
 

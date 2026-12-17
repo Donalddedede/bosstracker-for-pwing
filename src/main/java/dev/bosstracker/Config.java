@@ -64,18 +64,15 @@ public final class Config {
     /** Show a warning (chat once, plus a HUD line) when your hotbar no longer matches the saved layout. Read-only. */
     public boolean hotbarAlert = true;
 
-    /** OFF by default. When on, a scrambled hotbar is put back automatically (see /bt hotbar auto on|off). */
+    /** OFF by default. When on, a scrambled hotbar is put back automatically (/bt hotbar auto on|off). */
     public boolean autoRestoreHotbar = false;
-    /** How often the hotbar is checked, in game ticks. 20 ticks = 1 second. The check itself sends nothing. */
+    /** How often the hotbar is checked, in game ticks (20 ticks = 1 second). Checking sends nothing to the server. */
     public int hotbarCheckTicks = 20;
-
-    /** Restore the hotbar automatically after a scramble (off by default; /bt hotbar auto on|off). */
-    public boolean hotbarAutoRestore = false;
-    /** Ticks (20 per second) between two swap clicks. Higher = gentler on the server. */
+    /** Ticks between two swap clicks when restoring. Higher = gentler on the server. */
     public int hotbarSwapDelayTicks = 4;
-    /** Give up after this many automatic attempts for one scramble. */
+    /** Automatic mode gives up after this many tries for one scramble. */
     public int hotbarAutoMaxAttempts = 3;
-    /** Minimum seconds between automatic attempts. */
+    /** Minimum seconds between automatic tries. */
     public int hotbarAutoCooldownSeconds = 5;
 
     public boolean showHud = true;

@@ -33,12 +33,17 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 **5. Hotbar layout helper**
 - `/bt hotbar save` remembers which item sits in each hotbar slot (by item name, digits ignored).
 - A read-only check warns you (one chat message, plus a HUD line) when your hotbar no longer matches.
-- `/bt hotbar restore` swaps items back into their saved slots when you type it, with a short pause between swaps,
-  inside your own hotbar only. `/bt hand ...` is an alias.
-- Optional automatic mode, OFF by default: `/bt hotbar auto on`. Built to be gentle on the server: it waits until the
-  hotbar has stopped changing for about half a second, uses the fewest swaps needed, pauses 4 ticks between clicks
-  (`hotbarSwapDelayTicks`), tries at most 3 times per scramble with 5 seconds between tries, then gives up and warns
-  you. It never touches your main inventory or acts while a screen is open.
+- `/bt hotbar restore` swaps items back into their saved slots when you type it, inside your own hotbar only. The
+  swaps are sent a few ticks apart, not all at once. `/bt hand ...` is an alias.
+- Optional automatic mode, OFF by default (`/bt hotbar auto on`, turn off with `/bt hotbar auto off`). It exists
+  because moving items by hand over and over can lag servers, so it is built to send very little:
+  - It looks at the hotbar once per second (`hotbarCheckTicks`, 20 ticks = 1 second). Looking sends nothing.
+  - It acts only if the hotbar differs from the saved layout AND has not changed since the previous check, so a
+    scramble that is still happening is left alone.
+  - It sends the fewest swaps possible, `hotbarSwapDelayTicks` (default 4) ticks apart.
+  - Never while a screen is open, and never touches your main inventory.
+  - At most `hotbarAutoMaxAttempts` (3) tries per scramble, `hotbarAutoCooldownSeconds` (5) seconds apart, then it
+    stops and tells you.
 
 **6. Diagnostics**
 - `/bt dump` saves the last chat lines the mod received. `/bt dumpscreen` saves the text it found on the last wiki
@@ -55,6 +60,7 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 | `/bt start <seconds> <boss>` | Start a timer by hand |
 | `/bt clear [boss]` | Clear one or all timers |
 | `/bt hotbar save / restore / show / clear` | Hotbar layout (alias: `/bt hand ...`) |
+| `/bt hotbar auto on / off` | Automatic hotbar restore (default off) |
 | `/bt reload` | Re-read `config.json` |
 | `/bt dump`, `/bt dumpscreen` | Diagnostic files |
 | `/bt resetstats` | Erase drop statistics |
@@ -62,8 +68,9 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 ## What it never does
 - No internet access: no update checks, analytics or telemetry. Nothing is uploaded anywhere.
 - Writes only inside `.minecraft/config/bosstracker/` (config, saved data, hotbar layout, diagnostic dumps).
-- Sends nothing to the server by itself. The only thing it can ever send is the hotbar swap clicks from
-  `/bt hotbar restore`, when you type that command or, if you turned it on, when automatic restore sees a scramble.
+- Sends nothing to the server by default. The only thing it can ever send is hotbar swap clicks: when you type
+  `/bt hotbar restore`, or, only if you turned `/bt hotbar auto on`, when it finds a scrambled hotbar (limits above).
+  Check your server's rules before using either.
 - No hidden code: no process launching, reflection or dynamic loading. Anyone can check with the `grep` command in
   the README.
 
