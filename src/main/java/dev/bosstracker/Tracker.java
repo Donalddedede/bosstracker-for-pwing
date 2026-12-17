@@ -483,6 +483,26 @@ public final class Tracker {
         return out;
     }
 
+    /** One row of the statistics window. */
+    public record BossRow(String name, int kills, double rubles, int gems, int royal, int runes, int sinceGem,
+                          Map<String, Integer> drops, Map<String, Integer> categoryItems) {}
+
+    /** Snapshot for the statistics window, most-killed boss first. */
+    public List<BossRow> bossRows() {
+        List<BossRow> out = new ArrayList<>();
+        for (Map.Entry<String, BossStats> e : data.bosses.entrySet()) {
+            BossStats bs = e.getValue();
+            if (bs.kills == 0 && bs.drops.isEmpty() && bs.categories.isEmpty() && bs.rubles == 0) continue;
+            out.add(new BossRow(display(e.getKey()), bs.kills, bs.rubles,
+                    bs.categories.getOrDefault("gemstone", 0),
+                    bs.categories.getOrDefault("royal gemstone", 0),
+                    bs.categories.getOrDefault("rune", 0),
+                    bs.sinceGem, new TreeMap<>(bs.drops), new TreeMap<>(bs.categoryItems)));
+        }
+        out.sort((a, b) -> a.kills() != b.kills() ? b.kills() - a.kills() : a.name().compareToIgnoreCase(b.name()));
+        return out;
+    }
+
     public List<String> statusLines() {
         List<String> out = new ArrayList<>();
         for (HudLine l : buildHudLines()) out.add(l.text());

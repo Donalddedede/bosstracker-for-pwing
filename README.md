@@ -41,7 +41,7 @@ The version numbers in `gradle.properties` match a Fabric Loader 0.20.1 / Fabric
 If Gradle reports a version problem, use the numbers shown at https://fabricmc.net/develop for 26.3.
 
 ## Commands (client-side only)
-/bt status | intervals | stats [boss] | start <seconds> <boss> | clear [boss] | reload | dump | dumpscreen | resetstats
+/bt status | intervals | stats (opens the statistics window; also /bt gui) | stats <boss> (chat) | textstats | start <seconds> <boss> | clear [boss] | reload | dump | dumpscreen | resetstats
 
 ## Which respawn time is used
 In this order: 1) an override in `config.json` (`respawnSeconds`), 2) the interval learned from a wiki page opened

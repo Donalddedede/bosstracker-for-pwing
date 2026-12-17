@@ -38,6 +38,8 @@ public final class BossTrackerClient implements ClientModInitializer {
     private static Config config;
     private static Tracker tracker;
 
+    private static volatile boolean openGui;
+
     private int tick;
     private boolean nameSet;
     private Screen watched;
@@ -61,6 +63,10 @@ public final class BossTrackerClient implements ClientModInitializer {
             if (!nameSet && mc.player != null) {
                 tracker.setPlayerName(mc.player.getName().getString());
                 nameSet = true;
+            }
+            if (openGui) {
+                openGui = false;
+                mc.setScreenAndShow(new StatsScreen(tracker.bossRows()));
             }
             Screen s = mc.gui.screen();
             if (s != null && s.getClass().getName().contains(".dialog.")) {
@@ -152,9 +158,17 @@ public final class BossTrackerClient implements ClientModInitializer {
                     tracker.intervalLines().forEach(l -> reply(c.getSource(), l));
                     return 1;
                 }))
+                .then(ClientCommands.literal("gui").executes(c -> {
+                    openGui = true;
+                    return 1;
+                }))
+                .then(ClientCommands.literal("textstats").executes(c -> {
+                    tracker.statsLines(null).forEach(l -> reply(c.getSource(), l));
+                    return 1;
+                }))
                 .then(ClientCommands.literal("stats")
                         .executes(c -> {
-                            tracker.statsLines(null).forEach(l -> reply(c.getSource(), l));
+                            openGui = true;
                             return 1;
                         })
                         .then(ClientCommands.argument("boss", StringArgumentType.greedyString()).executes(c -> {
