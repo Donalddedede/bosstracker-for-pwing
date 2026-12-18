@@ -32,7 +32,7 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 
 **3. Ruble buff timer**
 - Starts a countdown from the buff-start message and clears it on the expiry message.
-- Status: the message wording has not been confirmed on the real server yet.
+- Wording confirmed from a real log ("Ruble Shop » +100% Rubles from kills for 15m" and "Your Ruble buff has worn off"). The HUD shows the bonus, for example "Ruble buff +100%: 14:32".
 
 **4. Wiki screen reader**
 - Reads the visible text of server "dialog" screens you open yourself (the Boss Wiki) to find respawn times.
@@ -87,6 +87,7 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
   the README.
 
 ## Known limits
+- Mobs listed under `ignoreBosses` in config.json (default: EvilElf, which spawns constantly) are not tracked as bosses.
 - Built for Minecraft 26.3 with Fabric Loader 0.20.x and Fabric API.
-- Ruble buff and Royal Gemstone messages are unconfirmed guesses until seen in a real log.
+- No separate Royal Gemstone line has been seen yet, so every `Gemstone:` drop is counted as a plain gemstone.
 - Kills by other players are not counted. Boss names missing from the built-in list use the wiki or 30 minutes.

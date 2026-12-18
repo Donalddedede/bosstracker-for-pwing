@@ -53,6 +53,7 @@ public final class Tracker {
         public Map<String, Long> timers = new LinkedHashMap<>();    // key -> epoch ms when it respawns
         public Map<String, Long> learnedRespawn = new LinkedHashMap<>(); // key -> full interval in seconds
         public long buffEndsAt;
+        public String buffLabel;                                    // e.g. "+100%"
         public String lastBoss;                                     // key of your latest own kill
         public long lastBossAt;
     }
@@ -85,6 +86,7 @@ public final class Tracker {
     private final List<Ev> pending = new ArrayList<>();
     private final Map<String, Long> lastKillSeen = new HashMap<>();
     private final Set<String> notified = new HashSet<>();
+    private final Set<String> ignored = new HashSet<>();
     private List<String> lastScreen = new ArrayList<>();
     private volatile List<HudLine> hudCache = List.of();
     private final Map<String, Integer> builtinSeconds = new HashMap<>();   // key -> seconds
@@ -120,6 +122,8 @@ public final class Tracker {
         buffStart = pat(cfg.buffStartPattern);
         buffEnd = pat(cfg.buffEndPattern);
         screenResp = pat(cfg.screenRespawnPattern);
+        ignored.clear();
+        if (cfg.ignoreBosses != null) for (String n : cfg.ignoreBosses) ignored.add(key(n));
         categories.clear();
         cfg.categoryPatterns.forEach((name, rx) -> {
             Pattern p = pat(rx);
@@ -207,6 +211,8 @@ public final class Tracker {
                 long secs = parseDuration(m.group("time"));
                 if (secs > 0) {
                     data.buffEndsAt = now + secs * 1000L;
+                    String pct = optionalGroup(m, "pct");
+                    data.buffLabel = pct == null ? null : "+" + pct + "%";
                     dirty = true;
                 }
             }
@@ -220,11 +226,16 @@ public final class Tracker {
             }
             for (Map.Entry<String, Pattern> e : categories.entrySet()) {
                 if ((m = e.getValue().matcher(s)).find()) {
-                    Ev ev = new Ev();
-                    ev.cat = e.getKey();
-                    // drop trailing notes such as "(saved)" or "(in your rune bag)"
-                    ev.item = m.group("item").replaceAll("\\s*\\([^)]*\\)\\s*$", "").trim();
-                    addEvent(ev, now);
+                    // One line can hold several items: "Flawed Ruby, <gem> Scathe Spinel III (saved), ..."
+                    for (String part : m.group("item").split("\\s*,\\s*\\P{L}*")) {
+                        // drop trailing notes such as "(saved)" or "(in your rune bag)"
+                        String item = part.replaceAll("\\s*\\([^)]*\\)\\s*$", "").trim();
+                        if (item.isEmpty()) continue;
+                        Ev ev = new Ev();
+                        ev.cat = e.getKey();
+                        ev.item = item;
+                        addEvent(ev, now);
+                    }
                     return;
                 }
             }
@@ -274,7 +285,7 @@ public final class Tracker {
 
     private void recordKill(String bossRaw, String killer, long now) {
         String key = key(bossRaw);
-        if (key.isEmpty()) return;
+        if (key.isEmpty() || ignored.contains(key)) return;
         Long seen = lastKillSeen.get(key);
         if (seen != null && now - seen < cfg.dedupeSeconds * 1000L) return;
         lastKillSeen.put(key, now);
@@ -400,7 +411,7 @@ public final class Tracker {
     private List<HudLine> buildHudLines() {
         long now = System.currentTimeMillis();
         List<HudLine> out = new ArrayList<>();
-        if (data.buffEndsAt > now) out.add(new HudLine("Ruble buff: " + fmt(data.buffEndsAt - now), KIND_BUFF, data.buffEndsAt - now));
+        if (data.buffEndsAt > now) out.add(new HudLine("Ruble buff" + (data.buffLabel != null ? " " + data.buffLabel : "") + ": " + fmt(data.buffEndsAt - now), KIND_BUFF, data.buffEndsAt - now));
         data.timers.entrySet().stream().sorted(Map.Entry.comparingByValue()).forEach(e -> {
             long rem = e.getValue() - now;
             String name = display(e.getKey());

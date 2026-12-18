@@ -5,7 +5,9 @@ import com.google.gson.GsonBuilder;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -26,7 +28,7 @@ public final class Config {
      * Real lines: "HydraKing got killed by [Mod]~Name,Continue to face Ares!!" and "Kraken got killed by ..., Good job!"
      * Boss names arrive without spaces (HydraKing); the mod matches them to wiki names (Hydra King) ignoring spaces.
      */
-    public String bossDeathPattern = "^(?<boss>[^\\s\\[]+) got killed by (?<killer>[^,]+)";
+    public String bossDeathPattern = DEFAULT_DEATH;
 
     /** VERIFIED. Named group "items" holds a comma-separated list, e.g. "Rare drop: Lesser Soul Dust x10, Soul Dust" */
     public String rareDropPattern = "(?i)^\\P{L}*rare drop:\\s*(?<items>.+)$";
@@ -42,16 +44,19 @@ public final class Config {
     public String rublesPattern = "(?i)^you loot (?<amount>[\\d,]+(?:\\.\\d+)?) rubles";
 
     /** GUESS. Named group "time". Example: "Your ruble buff has started (15 minutes)" */
-    public String buffStartPattern = "(?i)ruble buff has started.*?\\((?<time>[^)]+)\\)";
+    public String buffStartPattern = DEFAULT_BUFF_START;
 
     /** GUESS. Example: "Your ruble buff has expired" */
-    public String buffEndPattern = "(?i)ruble buff has expired";
+    public String buffEndPattern = DEFAULT_BUFF_END;
 
     /** VERIFIED (from the wiki screenshots). Applied to Boss Wiki page text, e.g. "Respawn 28m 2s". Group "time". */
     public String screenRespawnPattern = "(?i)\\brespawn\\b\\D*(?<time>\\d[\\dhms ]*)";
 
     /** Your own override per boss in seconds, e.g. "Loki": 1680. Beats the wiki and the built-in list. Names ignore spaces and case. */
     public Map<String, Integer> respawnSeconds = new LinkedHashMap<>();
+
+    /** Mobs that show up as "got killed by" lines but are not bosses (they spawn constantly). Not timed or counted. */
+    public List<String> ignoreBosses = new ArrayList<>(List.of("EvilElf"));
 
     public int defaultRespawnSeconds = 1800;
     /** Loot lines up to this many seconds BEFORE a kill message are credited to that boss (they often arrive first). */
@@ -161,13 +166,46 @@ public final class Config {
         applyPreset("default");
     }
 
+    // Patterns written from real server messages. Older config files that still hold the first guesses are upgraded.
+    private static final String DEFAULT_DEATH = "^(?<boss>[^\\[\\s][^\\[]{0,40}?) got killed by (?<killer>[^,]+)";
+    private static final String DEFAULT_BUFF_START = "(?i)ruble shop\\W+\\+?(?<pct>\\d+)%\\s+rubles from kills for (?<time>\\d+\\s*[a-z]+)";
+    private static final String DEFAULT_BUFF_END = "(?i)ruble buff has (?:expired|worn off)";
+    private static final String OLD_DEATH = "^(?<boss>[^\\s\\[]+) got killed by (?<killer>[^,]+)";
+    private static final String OLD_BUFF_START = "(?i)ruble buff has started.*?\\((?<time>[^)]+)\\)";
+    private static final String OLD_BUFF_END = "(?i)ruble buff has expired";
+
+    /** Replaces settings that are still the old defaults with the improved ones. Returns true if anything changed. */
+    private boolean migrate() {
+        boolean changed = false;
+        if (OLD_DEATH.equals(bossDeathPattern)) {
+            bossDeathPattern = DEFAULT_DEATH;
+            changed = true;
+        }
+        if (OLD_BUFF_START.equals(buffStartPattern)) {
+            buffStartPattern = DEFAULT_BUFF_START;
+            changed = true;
+        }
+        if (OLD_BUFF_END.equals(buffEndPattern)) {
+            buffEndPattern = DEFAULT_BUFF_END;
+            changed = true;
+        }
+        if (hotbarCheckTicks == 20) {   // the old default; the new default is 10 (twice a second)
+            hotbarCheckTicks = 10;
+            changed = true;
+        }
+        return changed;
+    }
+
     public static Config load() {
         Path file = Tracker.DIR.resolve("config.json");
         try {
             Files.createDirectories(Tracker.DIR);
             if (Files.exists(file)) {
                 Config c = GSON.fromJson(Files.readString(file), Config.class);
-                if (c != null) return c;
+                if (c != null) {
+                    if (c.migrate()) c.save();
+                    return c;
+                }
             }
         } catch (Exception e) {
             BossTrackerClient.LOG.warn("Could not read config, using defaults", e);

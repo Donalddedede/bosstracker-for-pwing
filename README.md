@@ -78,10 +78,12 @@ the number in use for every boss and where it came from.
 - Single loot lines: `Gemstone: <name>` and `Rune: <name> (in your rune bag)`.
 - Rubles: `You loot 121.0 Rubles.`
 - Wiki page text: `Respawn 28m 2s`.
+- Ruble buff: `Ruble Shop » +100% Rubles from kills for 15m.` starts it, `Ruble Shop » Your Ruble buff has worn off.` ends it.
+- Boss names can contain spaces (`Floating Lich King got killed by ...`).
 
 ## Still guesses (not in the log yet)
-- The ruble buff start and expiry messages, and the Royal Gemstone line. Run the booster command once, then `/bt dump`,
-  and edit `buffStartPattern`, `buffEndPattern` and `categoryPatterns` in config.json.
+- The Royal Gemstone line. Every `Gemstone:` drop is counted as a plain gemstone until one is seen. If you find a
+  separate line, run `/bt dump` and edit `categoryPatterns` in config.json.
 
 ## How loot is credited
 Loot lines that arrive up to 3 seconds before, or 5 seconds after, your kill message are credited to that boss

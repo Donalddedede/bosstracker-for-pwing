@@ -78,9 +78,21 @@ final class HotbarKeeper {
         return mc.player == null ? 0 : countMismatch(current(mc));
     }
 
+    /**
+     * Counts saved slots that hold the wrong item AND whose right item is somewhere else in the hotbar, i.e. what a
+     * swap can fix. A saved item that is gone altogether (used up, dropped) is not a scramble and is not counted.
+     */
     private int countMismatch(String[] cur) {
         int n = 0;
-        for (int i = 0; i < SLOTS; i++) if (!layout[i].isEmpty() && !cur[i].equals(layout[i])) n++;
+        for (int i = 0; i < SLOTS; i++) {
+            if (layout[i].isEmpty() || cur[i].equals(layout[i])) continue;
+            for (int j = 0; j < SLOTS; j++) {
+                if (j != i && cur[j].equals(layout[i]) && !cur[j].equals(layout[j])) {
+                    n++;
+                    break;
+                }
+            }
+        }
         return n;
     }
 
