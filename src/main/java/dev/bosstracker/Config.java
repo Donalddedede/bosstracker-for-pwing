@@ -55,8 +55,16 @@ public final class Config {
     /** Your own override per boss in seconds, e.g. "Loki": 1680. Beats the wiki and the built-in list. Names ignore spaces and case. */
     public Map<String, Integer> respawnSeconds = new LinkedHashMap<>();
 
-    /** Mobs that show up as "got killed by" lines but are not bosses (they spawn constantly). Not timed or counted. */
-    public List<String> ignoreBosses = new ArrayList<>(List.of("EvilElf"));
+    /** Counted in the statistics but never given a respawn timer (mass-spawn mobs). Manage with /bt notimer. */
+    public List<String> noTimerBosses = new ArrayList<>(List.of("EvilElf"));
+    /** Completely ignored: no timer and no statistics. Empty by default. */
+    public List<String> ignoreBosses = new ArrayList<>();
+
+    /**
+     * "Gemstone:" drops whose name matches this are counted as ROYAL gemstones (everything else is a plain gemstone).
+     * Default: quality + type, e.g. "Flawless Emerald", "Chipped Diamond".
+     */
+    public String royalGemPattern = "(?i)^(chipped|flawed|normal|flawless|perfect)\\s+(amethyst|skull|topaz|diamond|emerald|ruby|sapphire)$";
 
     public int defaultRespawnSeconds = 1800;
     /** Loot lines up to this many seconds BEFORE a kill message are credited to that boss (they often arrive first). */
@@ -191,6 +199,15 @@ public final class Config {
         }
         if (hotbarCheckTicks == 20) {   // the old default; the new default is 10 (twice a second)
             hotbarCheckTicks = 10;
+            changed = true;
+        }
+        if (noTimerBosses == null) {
+            noTimerBosses = new ArrayList<>(List.of("EvilElf"));
+            changed = true;
+        }
+        // An earlier version ignored EvilElf completely. It should be counted in statistics but not timed.
+        if (ignoreBosses != null && ignoreBosses.size() == 1 && "EvilElf".equalsIgnoreCase(ignoreBosses.get(0))) {
+            ignoreBosses = new ArrayList<>();
             changed = true;
         }
         return changed;

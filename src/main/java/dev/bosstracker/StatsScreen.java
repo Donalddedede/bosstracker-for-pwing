@@ -32,6 +32,8 @@ public final class StatsScreen extends Screen {
     private final List<Tracker.BossRow> rows;
     private String selected;   // boss name, or null for "All bosses"
     private int page;
+    private boolean includeMass;   // include no-timer mobs (like EvilElf) in the All-bosses totals?
+    private Button massToggle;
     private int panelX, panelY, panelW, panelH, perPage;
 
     public StatsScreen(List<Tracker.BossRow> rows) {
@@ -45,6 +47,10 @@ public final class StatsScreen extends Screen {
     }
 
     // ------------------------------------------------------------------ layout
+
+    private String massText() {
+        return includeMass ? "Totals: everything" : "Totals: bosses only";
+    }
 
     private int pages() {
         return Math.max(1, (rows.size() + perPage - 1) / perPage);
@@ -90,6 +96,11 @@ public final class StatsScreen extends Screen {
 
         addRenderableWidget(Button.builder(Component.literal("Close"), b -> onClose())
                 .bounds(panelX + panelW - 66, panelY + panelH - 24, 60, 18).build());
+        massToggle = Button.builder(Component.literal(massText()), b -> {
+            includeMass = !includeMass;
+            massToggle.setMessage(Component.literal(massText()));
+        }).bounds(panelX + panelW - 66 - 4 - 150, panelY + panelH - 24, 150, 18).build();
+        addRenderableWidget(massToggle);
     }
 
     @Override
@@ -185,7 +196,10 @@ public final class StatsScreen extends Screen {
         double rubles = 0;
         Map<String, Integer> drops = new TreeMap<>();
         Map<String, Integer> items = new TreeMap<>();
+        int counted = 0;
         for (Tracker.BossRow r : rows) {
+            if (r.massMob() && !includeMass) continue;   // mass-spawn mobs would swamp the totals
+            counted++;
             kills += r.kills();
             rubles += r.rubles();
             gems += r.gems();
@@ -194,7 +208,7 @@ public final class StatsScreen extends Screen {
             r.drops().forEach((k, v) -> drops.merge(k, v, Integer::sum));
             r.categoryItems().forEach((k, v) -> items.merge(k, v, Integer::sum));
         }
-        return new Agg("All bosses (" + rows.size() + ")", kills, rubles, gems, royal, runes, 0, drops, items);
+        return new Agg("All bosses (" + counted + ")", kills, rubles, gems, royal, runes, 0, drops, items);
     }
 
     private static List<Map.Entry<String, Integer>> top(Map<String, Integer> map, int n) {

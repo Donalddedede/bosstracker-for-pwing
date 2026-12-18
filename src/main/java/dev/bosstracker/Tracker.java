@@ -80,13 +80,14 @@ public final class Tracker {
     private boolean dirty;
     private String playerName = "";
 
-    private Pattern death, rareDrop, rubles, buffStart, buffEnd, screenResp;
+    private Pattern death, rareDrop, rubles, buffStart, buffEnd, screenResp, royalGem;
     private final Map<String, Pattern> categories = new LinkedHashMap<>();
     private final Deque<String> recentChat = new ArrayDeque<>();
     private final List<Ev> pending = new ArrayList<>();
     private final Map<String, Long> lastKillSeen = new HashMap<>();
     private final Set<String> notified = new HashSet<>();
     private final Set<String> ignored = new HashSet<>();
+    private final Set<String> noTimer = new HashSet<>();
     private List<String> lastScreen = new ArrayList<>();
     private volatile List<HudLine> hudCache = List.of();
     private final Map<String, Integer> builtinSeconds = new HashMap<>();   // key -> seconds
@@ -122,6 +123,9 @@ public final class Tracker {
         buffStart = pat(cfg.buffStartPattern);
         buffEnd = pat(cfg.buffEndPattern);
         screenResp = pat(cfg.screenRespawnPattern);
+        royalGem = pat(cfg.royalGemPattern);
+        noTimer.clear();
+        if (cfg.noTimerBosses != null) for (String n : cfg.noTimerBosses) noTimer.add(key(n));
         ignored.clear();
         if (cfg.ignoreBosses != null) for (String n : cfg.ignoreBosses) ignored.add(key(n));
         categories.clear();
@@ -232,7 +236,8 @@ public final class Tracker {
                         String item = part.replaceAll("\\s*\\([^)]*\\)\\s*$", "").trim();
                         if (item.isEmpty()) continue;
                         Ev ev = new Ev();
-                        ev.cat = e.getKey();
+                        ev.cat = (e.getKey().equals("gemstone") && royalGem != null && royalGem.matcher(item).matches())
+                                ? "royal gemstone" : e.getKey();
                         ev.item = item;
                         addEvent(ev, now);
                     }
@@ -291,20 +296,26 @@ public final class Tracker {
         lastKillSeen.put(key, now);
 
         rememberName(key, bossRaw, false);
-        startTimerKey(key, respawnFor(key) * 1000L);   // any kill of this boss restarts its timer
+        boolean noTimerBoss = noTimer.contains(key);
+        if (!noTimerBoss) startTimerKey(key, respawnFor(key) * 1000L);   // any kill of this boss restarts its timer
 
         String me = !cfg.playerName.isBlank() ? cfg.playerName : playerName;
         boolean mine = me.isBlank() || killer == null || killer.toLowerCase(Locale.ROOT).contains(me.toLowerCase(Locale.ROOT));
         if (!mine) return;
 
-        data.lastBoss = key;
-        data.lastBossAt = now;
         BossStats bs = stats(key);
         bs.kills++;
         bs.sinceGem++;
-        // Loot lines often arrive a moment BEFORE the kill message, so claim recent unclaimed ones.
-        for (Ev ev : pending) {
-            if (!ev.claimed && now - ev.time <= cfg.attributionBeforeSeconds * 1000L) apply(bs, ev);
+        // A mass-spawn mob killed while a real boss's loot is still arriving must not steal that boss's loot.
+        boolean keepCurrent = noTimerBoss && data.lastBoss != null && !noTimer.contains(data.lastBoss)
+                && now - data.lastBossAt <= cfg.attributionWindowSeconds * 1000L;
+        if (!keepCurrent) {
+            data.lastBoss = key;
+            data.lastBossAt = now;
+            // Loot lines often arrive a moment BEFORE the kill message, so claim recent unclaimed ones.
+            for (Ev ev : pending) {
+                if (!ev.claimed && now - ev.time <= cfg.attributionBeforeSeconds * 1000L) apply(bs, ev);
+            }
         }
         dirty = true;
     }
@@ -448,7 +459,7 @@ public final class Tracker {
                 }
                 if (secs <= 0) continue;
                 rememberName(key, title, true);   // the wiki spelling ("Hydra King") is the nicest
-                startTimerKey(key, secs * 1000L);
+                if (!noTimer.contains(key)) startTimerKey(key, secs * 1000L);
                 // If this page was opened right after your kill, the countdown is nearly the full interval.
                 if (key.equals(data.lastBoss) && now - data.lastBossAt < 120_000L) {
                     data.learnedRespawn.put(key, secs + (now - data.lastBossAt) / 1000L);
@@ -471,14 +482,16 @@ public final class Tracker {
             int totalKills = 0;
             for (Map.Entry<String, BossStats> e : data.bosses.entrySet()) {
                 BossStats bs = e.getValue();
-                totalKills += bs.kills;
-                bs.categories.forEach((k, v) -> catTotals.merge(k, v, Integer::sum));
+                if (!noTimer.contains(e.getKey())) {   // totals leave out mass-spawn mobs
+                    totalKills += bs.kills;
+                    bs.categories.forEach((k, v) -> catTotals.merge(k, v, Integer::sum));
+                }
                 int items = bs.drops.values().stream().mapToInt(Integer::intValue).sum();
                 out.add(display(e.getKey()) + ": " + bs.kills + " kills, " + items + " rare items, "
                         + String.format(Locale.ROOT, "%.0f", bs.kills > 0 ? bs.rubles / bs.kills : 0) + " rubles/kill");
             }
             final int kills = totalKills;
-            catTotals.forEach((k, v) -> out.add("All bosses, " + k + ": " + v + " in " + kills + " kills ("
+            catTotals.forEach((k, v) -> out.add("Bosses only (no-timer mobs left out), " + k + ": " + v + " in " + kills + " kills ("
                     + String.format(Locale.ROOT, "%.3f", kills > 0 ? (double) v / kills : 0) + " per kill)"));
             return out;
         }
@@ -501,7 +514,7 @@ public final class Tracker {
 
     /** One row of the statistics window. */
     public record BossRow(String name, int kills, double rubles, int gems, int royal, int runes, int sinceGem,
-                          Map<String, Integer> drops, Map<String, Integer> categoryItems) {}
+                          Map<String, Integer> drops, Map<String, Integer> categoryItems, boolean massMob) {}
 
     /** Snapshot for the statistics window, most-killed boss first. */
     public List<BossRow> bossRows() {
@@ -513,7 +526,8 @@ public final class Tracker {
                     bs.categories.getOrDefault("gemstone", 0),
                     bs.categories.getOrDefault("royal gemstone", 0),
                     bs.categories.getOrDefault("rune", 0),
-                    bs.sinceGem, new TreeMap<>(bs.drops), new TreeMap<>(bs.categoryItems)));
+                    bs.sinceGem, new TreeMap<>(bs.drops), new TreeMap<>(bs.categoryItems),
+                    noTimer.contains(e.getKey())));
         }
         out.sort((a, b) -> a.kills() != b.kills() ? b.kills() - a.kills() : a.name().compareToIgnoreCase(b.name()));
         return out;
@@ -560,6 +574,30 @@ public final class Tracker {
         }
         if (out.isEmpty()) out.add("No bosses seen yet. Default respawn: " + fmt(cfg.defaultRespawnSeconds * 1000L) + ".");
         return out;
+    }
+
+    // ------------------------------------------------------------------ no-timer list (counted, never timed)
+
+    /** Adds a boss to the list of mobs that are counted in statistics but get no respawn timer. */
+    public boolean addNoTimer(String boss) {
+        String k = key(boss);
+        if (k.isEmpty() || noTimer.contains(k)) return false;
+        cfg.noTimerBosses.add(boss.trim());
+        noTimer.add(k);
+        data.timers.remove(k);   // drop any timer it already has
+        dirty = true;
+        return true;
+    }
+
+    public boolean removeNoTimer(String boss) {
+        String k = key(boss);
+        boolean removed = cfg.noTimerBosses.removeIf(n -> key(n).equals(k));
+        noTimer.remove(k);
+        return removed;
+    }
+
+    public List<String> noTimerList() {
+        return new ArrayList<>(cfg.noTimerBosses);
     }
 
     public void resetStats() {

@@ -72,6 +72,7 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 | `/bt hotbar auto on / off` | Automatic hotbar restore (default off) |
 | `/bt hotbar check [ticks]` | Show or set how often the hotbar is checked (default 10 ticks) |
 | `/bt hud` | Edit the timer HUD: drag, size, colours |
+| `/bt notimer [add / remove <boss>]` | Bosses counted in statistics but never timed |
 | `/bt hud toggle` / `/bt hud reset` | Hide or show the HUD / restore its defaults |
 | `/bt reload` | Re-read `config.json` |
 | `/bt dump`, `/bt dumpscreen` | Diagnostic files |
@@ -87,7 +88,11 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
   the README.
 
 ## Known limits
-- Mobs listed under `ignoreBosses` in config.json (default: EvilElf, which spawns constantly) are not tracked as bosses.
+- Mass-spawn mobs (default: EvilElf) are counted in the statistics but never get a respawn timer. Manage the list with
+  `/bt notimer add|remove|list`. They are left out of the all-boss totals; a button in the stats window includes them.
+  `ignoreBosses` in config.json drops a mob from tracking entirely.
 - Built for Minecraft 26.3 with Fabric Loader 0.20.x and Fabric API.
-- No separate Royal Gemstone line has been seen yet, so every `Gemstone:` drop is counted as a plain gemstone.
+- Royal gemstones are recognised by name: Chipped, Flawed, Normal, Flawless or Perfect Amethyst, Skull, Topaz, Diamond,
+  Emerald, Ruby or Sapphire. Every other `Gemstone:` drop counts as a plain gemstone. Change `royalGemPattern` in
+  config.json if that is wrong.
 - Kills by other players are not counted. Boss names missing from the built-in list use the wiki or 30 minutes.

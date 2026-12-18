@@ -202,6 +202,33 @@ public final class BossTrackerClient implements ClientModInitializer {
                 }))
                 .then(hotbarNode("hotbar"))
                 .then(hotbarNode("hand"))
+                .then(ClientCommands.literal("notimer")
+                        .executes(c -> {
+                            reply(c.getSource(), noTimerSummary());
+                            return 1;
+                        })
+                        .then(ClientCommands.literal("list").executes(c -> {
+                            reply(c.getSource(), noTimerSummary());
+                            return 1;
+                        }))
+                        .then(ClientCommands.literal("add")
+                                .then(ClientCommands.argument("boss", StringArgumentType.greedyString()).executes(c -> {
+                                    String boss = StringArgumentType.getString(c, "boss");
+                                    boolean added = tracker.addNoTimer(boss);
+                                    config.save();
+                                    reply(c.getSource(), added ? boss + " is now counted in the statistics but never timed."
+                                            : boss + " was already on the no-timer list.");
+                                    return 1;
+                                })))
+                        .then(ClientCommands.literal("remove")
+                                .then(ClientCommands.argument("boss", StringArgumentType.greedyString()).executes(c -> {
+                                    String boss = StringArgumentType.getString(c, "boss");
+                                    boolean removed = tracker.removeNoTimer(boss);
+                                    config.save();
+                                    reply(c.getSource(), removed ? boss + " gets respawn timers again."
+                                            : boss + " was not on the no-timer list.");
+                                    return 1;
+                                }))))
                 .then(ClientCommands.literal("hud")
                         .executes(c -> {
                             openHud = true;
@@ -338,6 +365,12 @@ public final class BossTrackerClient implements ClientModInitializer {
                             reply(c.getSource(), "Hotbar auto-restore OFF. The mod only warns you now.");
                             return 1;
                         })));
+    }
+
+    private static String noTimerSummary() {
+        List<String> list = tracker.noTimerList();
+        return "No-timer list (counted in statistics, never timed): " + (list.isEmpty() ? "(none)" : String.join(", ", list))
+                + ". Use /bt notimer add <boss> or /bt notimer remove <boss>.";
     }
 
     private static void reply(FabricClientCommandSource src, String msg) {

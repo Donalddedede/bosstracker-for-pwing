@@ -82,8 +82,7 @@ the number in use for every boss and where it came from.
 - Boss names can contain spaces (`Floating Lich King got killed by ...`).
 
 ## Still guesses (not in the log yet)
-- The Royal Gemstone line. Every `Gemstone:` drop is counted as a plain gemstone until one is seen. If you find a
-  separate line, run `/bt dump` and edit `categoryPatterns` in config.json.
+- There is no separate Royal Gemstone line: royal gemstones are recognised by name (`royalGemPattern` in config.json).
 
 ## How loot is credited
 Loot lines that arrive up to 3 seconds before, or 5 seconds after, your kill message are credited to that boss
