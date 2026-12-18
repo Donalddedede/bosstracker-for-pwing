@@ -87,7 +87,7 @@ final class HotbarKeeper {
     // ------------------------------------------------------------------ automatic mode (opt-in)
 
     /**
-     * Called once per check interval (config hotbarCheckTicks, default 20 ticks = 1 second) ONLY when the player
+     * Called once per check interval (config hotbarCheckTicks, default 10 ticks = half a second) ONLY when the player
      * turned automatic mode on. Looking at the hotbar costs the server nothing. It sends swaps only when ALL of these
      * hold: the hotbar differs from the saved layout; it has not changed since the previous check (so a scramble that
      * is still happening is left alone); no screen is open; the cooldown since the last attempt has passed.

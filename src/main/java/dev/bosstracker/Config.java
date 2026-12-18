@@ -66,8 +66,8 @@ public final class Config {
 
     /** OFF by default. When on, a scrambled hotbar is put back automatically (/bt hotbar auto on|off). */
     public boolean autoRestoreHotbar = false;
-    /** How often the hotbar is checked, in game ticks (20 ticks = 1 second). Checking sends nothing to the server. */
-    public int hotbarCheckTicks = 20;
+    /** How often the hotbar is checked, in game ticks (20 ticks = 1 second; 10 = twice a second). Minimum 5. Checking sends nothing to the server. */
+    public int hotbarCheckTicks = 10;
     /** Ticks between two swap clicks when restoring. Higher = gentler on the server. */
     public int hotbarSwapDelayTicks = 4;
     /** Automatic mode gives up after this many tries for one scramble. */
@@ -75,14 +75,90 @@ public final class Config {
     /** Minimum seconds between automatic tries. */
     public int hotbarAutoCooldownSeconds = 5;
 
+    // ---- Timer HUD look. Easiest to change with /bt hud (drag, size, colours). Colours are #RRGGBB.
     public boolean showHud = true;
     public int hudX = 6;
     public int hudY = 6;
+    /** Size multiplier, 0.5 to 3.0. */
+    public double hudScale = 1.0;
+    public boolean hudBackground = false;
+    /** Background darkness, 0 (invisible) to 255 (solid). */
+    public int hudBackgroundOpacity = 110;
+    public boolean hudShadow = true;
+    /** Colour timers by time left: far, medium (under hudMediumSeconds), soon (under hudSoonSeconds). */
+    public boolean hudColorByTime = true;
+    public int hudMediumSeconds = 300;
+    public int hudSoonSeconds = 60;
+    public int hudMaxLines = 12;
+    public boolean hudShowBuff = true;
+    public boolean hudShowRespawned = true;
+    /** default, colorblind, contrast or plain. Choosing one in /bt hud overwrites the colours below. */
+    public String hudPreset = "default";
+    public String hudColorFar = "#FFFFFF";
+    public String hudColorMedium = "#FFD94A";
+    public String hudColorSoon = "#FF8A3D";
+    public String hudColorReady = "#55FF55";
+    public String hudColorBuff = "#FFAA00";
+    public String hudColorWarn = "#FF5555";
 
     public Config() {
         categoryPatterns.put("royal gemstone", "(?i)^\\P{L}*royal\\s+gemstone\\W+(?<item>.+)$");
         categoryPatterns.put("gemstone", "(?i)^\\P{L}*gemstone:\\s*\\P{L}*(?<item>.+)$");
         categoryPatterns.put("rune", "(?i)^\\P{L}*rune:\\s*\\P{L}*(?<item>.+?)(?:\\s*\\(.*\\))?$");
+    }
+
+    private static final String[] PRESETS = {"default", "colorblind", "contrast", "plain"};
+
+    /** "#RRGGBB" to an opaque ARGB int, or the fallback if the text is not a valid colour. */
+    public static int rgb(String hex, int fallback) {
+        try {
+            String h = hex.trim();
+            if (h.startsWith("#")) h = h.substring(1);
+            if (h.length() != 6) return fallback;
+            return 0xFF000000 | Integer.parseInt(h, 16);
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    public void applyPreset(String name) {
+        switch (name) {
+            case "colorblind" -> setColors("#FFFFFF", "#56B4E9", "#E69F00", "#F0E442", "#CC79A7", "#D55E00");
+            case "contrast" -> setColors("#FFFFFF", "#FFFF00", "#FF0000", "#00FF00", "#00FFFF", "#FF00FF");
+            case "plain" -> setColors("#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFFFFF");
+            default -> {
+                name = "default";
+                setColors("#FFFFFF", "#FFD94A", "#FF8A3D", "#55FF55", "#FFAA00", "#FF5555");
+            }
+        }
+        hudPreset = name;
+    }
+
+    private void setColors(String far, String medium, String soon, String ready, String buff, String warn) {
+        hudColorFar = far;
+        hudColorMedium = medium;
+        hudColorSoon = soon;
+        hudColorReady = ready;
+        hudColorBuff = buff;
+        hudColorWarn = warn;
+    }
+
+    /** Next colour scheme, saved. */
+    public void cyclePreset() {
+        int i = java.util.Arrays.asList(PRESETS).indexOf(hudPreset);
+        applyPreset(PRESETS[(i + 1) % PRESETS.length]);
+        save();
+    }
+
+    public void resetHud() {
+        hudX = 6;
+        hudY = 6;
+        hudScale = 1.0;
+        hudBackground = false;
+        hudBackgroundOpacity = 110;
+        hudShadow = true;
+        hudColorByTime = true;
+        applyPreset("default");
     }
 
     public static Config load() {

@@ -40,6 +40,7 @@ public final class BossTrackerClient implements ClientModInitializer {
     private static final HotbarKeeper HOTBAR = new HotbarKeeper();
 
     private static volatile boolean openGui;
+    private static volatile boolean openHud;
 
     private static volatile boolean hotbarOut;
     private int mismatchSamples;
@@ -73,6 +74,10 @@ public final class BossTrackerClient implements ClientModInitializer {
                 openGui = false;
                 mc.setScreenAndShow(new StatsScreen(tracker.bossRows()));
             }
+            if (openHud) {
+                openHud = false;
+                mc.setScreenAndShow(new HudEditScreen(config, tracker));
+            }
             Screen s = mc.gui.screen();
             if (s != null && s.getClass().getName().contains(".dialog.")) {
                 if (s != watched) {
@@ -87,7 +92,7 @@ public final class BossTrackerClient implements ClientModInitializer {
                 watched = null;
             }
             if (tick % 5 == 0) tracker.refreshHud();
-            if (tick % Math.max(1, config.hotbarCheckTicks) == 0) {
+            if (tick % Math.max(5, config.hotbarCheckTicks) == 0) {
                 checkHotbar(mc);
                 if (config.autoRestoreHotbar) HOTBAR.autoCheck(mc, tick, config);
             }
@@ -147,15 +152,9 @@ public final class BossTrackerClient implements ClientModInitializer {
 
     private static void drawHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
-        if (!config.showHud || mc.player == null || mc.gui.hud.isHidden()) return;
-        int y = config.hudY;
-        for (Tracker.HudLine line : tracker.hudLines()) {
-            graphics.text(mc.font, line.text(), config.hudX, y, line.color(), true);
-            y += 10;
-        }
-        if (hotbarOut) {
-            graphics.text(mc.font, "Hotbar out of order: /bt hotbar restore", config.hudX, y, 0xFFFF5555, true);
-        }
+        if (!config.showHud || mc.player == null || mc.gui.hud.isHidden() || mc.gui.screen() instanceof HudEditScreen) return;
+        HudRenderer.draw(graphics, mc, config, tracker.hudLines(),
+                hotbarOut ? "Hotbar out of order: /bt hotbar restore" : null, config.hudX, config.hudY);
     }
 
     // ------------------------------------------------------------------ wiki screen reading
@@ -203,6 +202,23 @@ public final class BossTrackerClient implements ClientModInitializer {
                 }))
                 .then(hotbarNode("hotbar"))
                 .then(hotbarNode("hand"))
+                .then(ClientCommands.literal("hud")
+                        .executes(c -> {
+                            openHud = true;
+                            return 1;
+                        })
+                        .then(ClientCommands.literal("toggle").executes(c -> {
+                            config.showHud = !config.showHud;
+                            config.save();
+                            reply(c.getSource(), "Timer HUD " + (config.showHud ? "shown." : "hidden."));
+                            return 1;
+                        }))
+                        .then(ClientCommands.literal("reset").executes(c -> {
+                            config.resetHud();
+                            config.save();
+                            reply(c.getSource(), "HUD position and look reset.");
+                            return 1;
+                        })))
                 .then(ClientCommands.literal("gui").executes(c -> {
                     openGui = true;
                     return 1;
@@ -289,6 +305,18 @@ public final class BossTrackerClient implements ClientModInitializer {
                     reply(c.getSource(), HOTBAR.clear());
                     return 1;
                 }))
+                .then(ClientCommands.literal("check")
+                        .executes(c -> {
+                            reply(c.getSource(), "Hotbar is checked every " + Math.max(5, config.hotbarCheckTicks)
+                                    + " ticks (20 ticks = 1 second). Change it with /bt hotbar check <ticks>, 5 to 200.");
+                            return 1;
+                        })
+                        .then(ClientCommands.argument("ticks", IntegerArgumentType.integer(5, 200)).executes(c -> {
+                            config.hotbarCheckTicks = IntegerArgumentType.getInteger(c, "ticks");
+                            config.save();
+                            reply(c.getSource(), "Hotbar check interval set to " + config.hotbarCheckTicks + " ticks.");
+                            return 1;
+                        })))
                 .then(ClientCommands.literal("auto")
                         .executes(c -> {
                             reply(c.getSource(), "Hotbar auto-restore is " + (config.autoRestoreHotbar ? "ON" : "OFF")

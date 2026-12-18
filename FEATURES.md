@@ -22,6 +22,14 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 - Loot lines within 3 seconds before or 5 seconds after your kill message are credited to that boss.
   This includes drops from the boss's minions, so ruble averages are approximate.
 
+**2b. Timer HUD customisation**
+- `/bt hud` opens an editor: drag the timer block anywhere (or nudge it with the arrow keys, Shift = 10 pixels),
+  make it smaller or larger (50% to 300%), switch the colour scheme, and turn the background and text shadow on or off.
+- Timers are colour-coded by time left: far away, under 5 minutes, under 1 minute, and respawned. Four schemes:
+  default, colorblind-friendly, high contrast, plain white. Exact colours (#RRGGBB), the time thresholds, background
+  darkness and the maximum number of lines are in `config.json`.
+- `/bt hud toggle` hides or shows it, and `/bt hud reset` restores the defaults. Changes save as you make them.
+
 **3. Ruble buff timer**
 - Starts a countdown from the buff-start message and clears it on the expiry message.
 - Status: the message wording has not been confirmed on the real server yet.
@@ -37,7 +45,8 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
   swaps are sent a few ticks apart, not all at once. `/bt hand ...` is an alias.
 - Optional automatic mode, OFF by default (`/bt hotbar auto on`, turn off with `/bt hotbar auto off`). It exists
   because moving items by hand over and over can lag servers, so it is built to send very little:
-  - It looks at the hotbar once per second (`hotbarCheckTicks`, 20 ticks = 1 second). Looking sends nothing.
+  - It looks at the hotbar twice a second (`hotbarCheckTicks`, default 10 ticks; 20 ticks = 1 second). Looking sends
+    nothing. Change it with `/bt hotbar check <ticks>`.
   - It acts only if the hotbar differs from the saved layout AND has not changed since the previous check, so a
     scramble that is still happening is left alone.
   - It sends the fewest swaps possible, `hotbarSwapDelayTicks` (default 4) ticks apart.
@@ -61,6 +70,9 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 | `/bt clear [boss]` | Clear one or all timers |
 | `/bt hotbar save / restore / show / clear` | Hotbar layout (alias: `/bt hand ...`) |
 | `/bt hotbar auto on / off` | Automatic hotbar restore (default off) |
+| `/bt hotbar check [ticks]` | Show or set how often the hotbar is checked (default 10 ticks) |
+| `/bt hud` | Edit the timer HUD: drag, size, colours |
+| `/bt hud toggle` / `/bt hud reset` | Hide or show the HUD / restore its defaults |
 | `/bt reload` | Re-read `config.json` |
 | `/bt dump`, `/bt dumpscreen` | Diagnostic files |
 | `/bt resetstats` | Erase drop statistics |

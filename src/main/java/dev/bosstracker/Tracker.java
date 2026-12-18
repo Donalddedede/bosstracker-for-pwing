@@ -57,7 +57,12 @@ public final class Tracker {
         public long lastBossAt;
     }
 
-    public record HudLine(String text, int color) {}
+    public static final int KIND_TIMER = 0;
+    public static final int KIND_READY = 1;
+    public static final int KIND_BUFF = 2;
+
+    /** One line of the timer HUD. kind is KIND_TIMER, KIND_READY or KIND_BUFF. */
+    public record HudLine(String text, int kind, long remainingMs) {}
 
     /** One loot line waiting to be credited to a boss. */
     private static final class Ev {
@@ -395,12 +400,12 @@ public final class Tracker {
     private List<HudLine> buildHudLines() {
         long now = System.currentTimeMillis();
         List<HudLine> out = new ArrayList<>();
-        if (data.buffEndsAt > now) out.add(new HudLine("Ruble buff: " + fmt(data.buffEndsAt - now), 0xFFFFAA00));
+        if (data.buffEndsAt > now) out.add(new HudLine("Ruble buff: " + fmt(data.buffEndsAt - now), KIND_BUFF, data.buffEndsAt - now));
         data.timers.entrySet().stream().sorted(Map.Entry.comparingByValue()).forEach(e -> {
             long rem = e.getValue() - now;
             String name = display(e.getKey());
-            if (rem > 0) out.add(new HudLine(name + ": " + fmt(rem), 0xFFFFFFFF));
-            else out.add(new HudLine(name + ": RESPAWNED", 0xFF55FF55));
+            if (rem > 0) out.add(new HudLine(name + ": " + fmt(rem), KIND_TIMER, rem));
+            else out.add(new HudLine(name + ": RESPAWNED", KIND_READY, 0L));
         });
         return out;
     }

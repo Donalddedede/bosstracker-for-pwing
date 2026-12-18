@@ -53,13 +53,17 @@ If Gradle reports a version problem, use the numbers shown at https://fabricmc.n
 ## Hotbar layout (for servers that scramble your hotbar)
 - `/bt hotbar save` remembers what is in each of the 9 hotbar slots (by item name, ignoring digits).
 - The mod shows a warning (chat once, plus a HUD line) when the hotbar no longer matches.
-- `/bt hotbar auto on` (off by default) also restores it automatically. It checks once a second (`hotbarCheckTicks`),
+- `/bt hotbar auto on` (off by default) also restores it automatically. It checks twice a second (`hotbarCheckTicks`, default 10 ticks),
   acts only when the hotbar differs from the saved layout and has not changed since the previous check, sends the
   fewest swaps needed `hotbarSwapDelayTicks` (default 4) ticks apart, and tries at most `hotbarAutoMaxAttempts` (3)
   times per scramble, `hotbarAutoCooldownSeconds` (5) apart, before giving up and telling you.
 - `/bt hotbar restore` swaps items back into their saved slots, a few ticks apart. `/bt hotbar show` and
   `/bt hotbar clear` list or forget the saved layout. `/bt hand ...` works the same way.
 - Only slots that had an item when you saved are enforced. Items in your main inventory are never touched.
+
+## Timer HUD
+`/bt hud` opens an editor: drag the timers, change size and colour scheme, toggle background and shadow. Details and
+the full list of settings are in FEATURES.md and `config.json`.
 
 ## Which respawn time is used
 In this order: 1) an override in `config.json` (`respawnSeconds`), 2) the interval learned from a wiki page opened
