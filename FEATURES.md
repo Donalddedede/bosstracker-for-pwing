@@ -22,8 +22,19 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 - Loot lines within 3 seconds before or 5 seconds after your kill message are credited to that boss.
   This includes drops from the boss's minions, so ruble averages are approximate.
 
-**2b. Timer HUD customisation**
-- `/bt hud` opens an editor: drag the timer block anywhere (or nudge it with the arrow keys, Shift = 10 pixels),
+**2a. Linked timers**
+- Killing the Floating Lich King also starts a Skeleton King timer of the same length. The pairs are in `linkedTimers`
+  in config.json. `/bt link` lists them, `/bt link add <boss killed> > <boss that also gets a timer>` and
+  `/bt link remove <boss killed> > <boss>` change them.
+
+**2b. Farming sessions**
+- `/bt session start [minutes]` (default 60) starts a stopwatch with its own statistics: kills, drops, gems, runes and
+  rubles are counted separately from your all-time numbers, only while it runs. The HUD shows the time left.
+- When it ends you get a chat message with green clickable text; clicking it (or typing `/bt session report`) opens a
+  window with the session's statistics and rubles per hour. `/bt session status`, `/bt session stop` also exist.
+
+**2c. Timer HUD customisation**
+- `/bt hud` opens an editor: click and drag the timer block anywhere (the arrow keys can fine-tune it),
   make it smaller or larger (50% to 300%), switch the colour scheme, and turn the background and text shadow on or off.
 - Timers are colour-coded by time left: far away, under 5 minutes, under 1 minute, and respawned. Four schemes:
   default, colorblind-friendly, high contrast, plain white. Exact colours (#RRGGBB), the time thresholds, background
@@ -76,6 +87,8 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 | `/bt hotbar auto on / off` | Automatic hotbar restore (default off) |
 | `/bt hotbar check [ticks]` | Show or set how often the hotbar is checked (default 10 ticks) |
 | `/bt hud` | Edit the timer HUD: drag, size, colours |
+| `/bt session [start [minutes] / stop / status / report]` | Farming session with its own stats |
+| `/bt link [add / remove <a> > <b>]` | Linked timers (default: Floating Lich King > Skeleton King) |
 | `/bt buff` | Current ruble buff, last profit report, running total |
 | `/bt notimer [add / remove <boss>]` | Bosses counted in statistics but never timed |
 | `/bt hud toggle` / `/bt hud reset` | Hide or show the HUD / restore its defaults |

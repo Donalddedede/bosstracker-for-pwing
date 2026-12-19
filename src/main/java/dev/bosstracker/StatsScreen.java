@@ -30,6 +30,9 @@ public final class StatsScreen extends Screen {
     private final ItemStack iconPity = new ItemStack(Items.CLOCK);
 
     private final List<Tracker.BossRow> rows;
+    private final String heading;
+    private final String subtitle;      // optional line of totals, null for none
+    private final boolean showPity;     // the gemstone pity counter only makes sense for all-time stats
     private String selected;   // boss name, or null for "All bosses"
     private int page;
     private boolean includeMass;   // include no-timer mobs (like EvilElf) in the All-bosses totals?
@@ -37,8 +40,15 @@ public final class StatsScreen extends Screen {
     private int panelX, panelY, panelW, panelH, perPage;
 
     public StatsScreen(List<Tracker.BossRow> rows) {
+        this(rows, "Boss Tracker - Statistics", null, true);
+    }
+
+    public StatsScreen(List<Tracker.BossRow> rows, String heading, String subtitle, boolean showPity) {
         super(Component.literal("Boss Tracker"));
         this.rows = rows;
+        this.heading = heading;
+        this.subtitle = subtitle;
+        this.showPity = showPity;
     }
 
     @Override
@@ -125,7 +135,8 @@ public final class StatsScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);   // background and buttons
-        g.centeredText(this.font, "Boss Tracker - Statistics", panelX + panelW / 2, panelY + 7, WHITE);
+        g.centeredText(this.font, heading, panelX + panelW / 2, panelY + 7, WHITE);
+        if (subtitle != null) g.text(this.font, subtitle, panelX + 140, panelY + panelH - 38, GREY, true);
         g.text(this.font, "Page " + (page + 1) + "/" + pages(), panelX + 46, panelY + panelH - 19, GREY, true);
 
         if (rows.isEmpty()) {
@@ -145,11 +156,11 @@ public final class StatsScreen extends Screen {
         y = statRow(g, iconGem, x, y, "Gemstones: " + a.gems + pct(a.gems, a.kills));
         y = statRow(g, iconRoyal, x, y, "Royal gemstones: " + a.royal + pct(a.royal, a.kills));
         y = statRow(g, iconRune, x, y, "Runes: " + a.runes + pct(a.runes, a.kills));
-        if (selected != null) {
+        if (selected != null && showPity) {
             y = statRow(g, iconPity, x, y, "Kills since last gemstone: " + a.sinceGem + (a.sinceGem >= 5 ? "  (pity bonus active)" : ""));
         }
 
-        int avail = (panelY + panelH - 30 - y) / 10;
+        int avail = (panelY + panelH - (subtitle != null ? 44 : 30) - y) / 10;
         if (avail < 3) return;
         int gemLines = Math.min(a.items.size(), Math.max(0, (avail - 2) / 2));
         int dropLines = Math.min(a.drops.size(), Math.max(0, avail - 2 - gemLines));

@@ -54,6 +54,11 @@ public final class Config {
     /** When a ruble buff ends, report in chat what it earned and whether it paid for itself. */
     public boolean buffSummary = true;
 
+    /** When the boss on the left is killed, the bosses on the right also get a timer of the same length. */
+    public Map<String, List<String>> linkedTimers = new LinkedHashMap<>();
+    /** Length of a farming session started with /bt session start and no number. */
+    public int sessionDefaultMinutes = 60;
+
     /** VERIFIED (from the wiki screenshots). Applied to Boss Wiki page text, e.g. "Respawn 28m 2s". Group "time". */
     public String screenRespawnPattern = "(?i)\\brespawn\\b\\D*(?<time>\\d[\\dhms ]*)";
 
@@ -120,6 +125,7 @@ public final class Config {
     public String hudColorWarn = "#FF5555";
 
     public Config() {
+        linkedTimers.put("Floating Lich King", new ArrayList<>(List.of("Skeleton King")));
         categoryPatterns.put("royal gemstone", "(?i)^\\P{L}*royal\\s+gemstone\\W+(?<item>.+)$");
         categoryPatterns.put("gemstone", "(?i)^\\P{L}*gemstone:\\s*\\P{L}*(?<item>.+)$");
         categoryPatterns.put("rune", "(?i)^\\P{L}*rune:\\s*\\P{L}*(?<item>.+?)(?:\\s*\\(.*\\))?$");

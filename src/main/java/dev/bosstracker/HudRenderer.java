@@ -25,6 +25,8 @@ final class HudRenderer {
                 return Config.rgb(c.hudColorBuff, 0xFFFFAA00);
             case Tracker.KIND_READY:
                 return Config.rgb(c.hudColorReady, 0xFF55FF55);
+            case Tracker.KIND_SESSION:
+                return Config.rgb(c.hudColorFar, 0xFFFFFFFF);
             default:
                 if (!c.hudColorByTime) return Config.rgb(c.hudColorFar, 0xFFFFFFFF);
                 long seconds = line.remainingMs() / 1000;

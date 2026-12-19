@@ -61,6 +61,10 @@ If Gradle reports a version problem, use the numbers shown at https://fabricmc.n
   `/bt hotbar clear` list or forget the saved layout. `/bt hand ...` works the same way.
 - Only slots that had an item when you saved are enforced. Items in your main inventory are never touched.
 
+## Farming sessions and linked timers
+`/bt session start [minutes]` counts statistics separately for that period and opens a report window when it ends.
+Killing the Floating Lich King also starts a Skeleton King timer (`/bt link`). See FEATURES.md.
+
 ## Timer HUD
 `/bt hud` opens an editor: drag the timers, change size and colour scheme, toggle background and shadow. Details and
 the full list of settings are in FEATURES.md and `config.json`.

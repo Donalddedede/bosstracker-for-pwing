@@ -61,6 +61,13 @@ public final class Tracker {
         public int buffsCounted;                                    // buffs with a known cost, all time
         public double buffNetTotal;                                 // their summed profit, all time
         public String lastBuffReport;
+        // farming session (stats counted only between start and end)
+        public boolean sessionActive;
+        public long sessionStart;
+        public long sessionEnd;                                     // planned end, epoch ms
+        public long sessionEndedAt;                                 // actual end, 0 while running
+        public double sessionRubles;                                // every "You loot N Rubles" line during it
+        public Map<String, BossStats> sessionBosses = new TreeMap<>();
         public String lastBoss;                                     // key of your latest own kill
         public long lastBossAt;
     }
@@ -68,6 +75,7 @@ public final class Tracker {
     public static final int KIND_TIMER = 0;
     public static final int KIND_READY = 1;
     public static final int KIND_BUFF = 2;
+    public static final int KIND_SESSION = 3;
 
     /** One line of the timer HUD. kind is KIND_TIMER, KIND_READY or KIND_BUFF. */
     public record HudLine(String text, int kind, long remainingMs) {}
@@ -99,6 +107,8 @@ public final class Tracker {
     private final long logStartedAt = System.currentTimeMillis();
     private final Deque<String> outbox = new ArrayDeque<>();       // chat notes waiting to be shown
     private Pattern buffCost;
+    private final Map<String, List<String>> links = new HashMap<>();   // killed boss key -> bosses that also get a timer
+    private boolean sessionFinished;
     private int pendingCostPct;
     private long pendingCost;
     private long pendingCostAt;
@@ -139,6 +149,7 @@ public final class Tracker {
         screenResp = pat(cfg.screenRespawnPattern);
         royalGem = pat(cfg.royalGemPattern);
         buffCost = pat(cfg.buffCostPattern);
+        rebuildLinks();
         noTimer.clear();
         if (cfg.noTimerBosses != null) for (String n : cfg.noTimerBosses) noTimer.add(key(n));
         ignored.clear();
@@ -330,6 +341,15 @@ public final class Tracker {
         rememberName(key, bossRaw, false);
         boolean noTimerBoss = noTimer.contains(key);
         if (!noTimerBoss) startTimerKey(key, respawnFor(key) * 1000L);   // any kill of this boss restarts its timer
+        List<String> linked = links.get(key);
+        if (linked != null && !noTimerBoss) {
+            for (String other : linked) {   // e.g. Floating Lich King -> Skeleton King, for the same length of time
+                String otherKey = key(other);
+                if (otherKey.isEmpty() || otherKey.equals(key)) continue;
+                rememberName(otherKey, other, false);
+                startTimerKey(otherKey, respawnFor(key) * 1000L);
+            }
+        }
 
         String me = !cfg.playerName.isBlank() ? cfg.playerName : playerName;
         boolean mine = me.isBlank() || killer == null || killer.toLowerCase(Locale.ROOT).contains(me.toLowerCase(Locale.ROOT));
@@ -338,6 +358,11 @@ public final class Tracker {
         BossStats bs = stats(key);
         bs.kills++;
         bs.sinceGem++;
+        if (sessionOn(now)) {
+            BossStats ss = sessionStats(key);
+            ss.kills++;
+            ss.sinceGem++;
+        }
         // A mass-spawn mob killed while a real boss's loot is still arriving must not steal that boss's loot.
         boolean keepCurrent = noTimerBoss && data.lastBoss != null && !noTimer.contains(data.lastBoss)
                 && now - data.lastBossAt <= cfg.attributionWindowSeconds * 1000L;
@@ -346,7 +371,7 @@ public final class Tracker {
             data.lastBossAt = now;
             // Loot lines often arrive a moment BEFORE the kill message, so claim recent unclaimed ones.
             for (Ev ev : pending) {
-                if (!ev.claimed && now - ev.time <= cfg.attributionBeforeSeconds * 1000L) apply(bs, ev);
+                if (!ev.claimed && now - ev.time <= cfg.attributionBeforeSeconds * 1000L) apply(key, ev, now);
             }
         }
         dirty = true;
@@ -355,14 +380,20 @@ public final class Tracker {
     private void addEvent(Ev ev, long now) {
         ev.time = now;
         if (data.lastBoss != null && now - data.lastBossAt <= cfg.attributionWindowSeconds * 1000L) {
-            apply(stats(data.lastBoss), ev);
+            apply(data.lastBoss, ev, now);
             return;
         }
         pending.add(ev);
         pending.removeIf(p -> now - p.time > PENDING_MAX_AGE_MS || p.claimed);
     }
 
-    private void apply(BossStats bs, Ev ev) {
+    /** Credits a loot line to a boss, in the all-time statistics and, if one is running, in the session. */
+    private void apply(String key, Ev ev, long now) {
+        applyTo(stats(key), ev);
+        if (sessionOn(now)) applyTo(sessionStats(key), ev);
+    }
+
+    private void applyTo(BossStats bs, Ev ev) {
         ev.claimed = true;
         if (ev.cat != null) {
             bs.categories.merge(ev.cat, 1, Integer::sum);
@@ -440,6 +471,7 @@ public final class Tracker {
             data.buffEndsAt = 0;
             dirty = true;
         }
+        if (data.sessionActive && now >= data.sessionEnd) finishSession(data.sessionEnd);
         while (!outbox.isEmpty()) out.add(outbox.poll());
         return out;
     }
@@ -456,6 +488,7 @@ public final class Tracker {
     private List<HudLine> buildHudLines() {
         long now = System.currentTimeMillis();
         List<HudLine> out = new ArrayList<>();
+        if (sessionOn(now)) out.add(new HudLine("Farm session: " + fmt(data.sessionEnd - now), KIND_SESSION, data.sessionEnd - now));
         if (data.buffEndsAt > now) out.add(new HudLine("Ruble buff" + (data.buffLabel != null ? " " + data.buffLabel : "") + ": " + fmt(data.buffEndsAt - now), KIND_BUFF, data.buffEndsAt - now));
         data.timers.entrySet().stream().sorted(Map.Entry.comparingByValue()).forEach(e -> {
             long rem = e.getValue() - now;
@@ -552,8 +585,17 @@ public final class Tracker {
 
     /** Snapshot for the statistics window, most-killed boss first. */
     public List<BossRow> bossRows() {
+        return rowsFrom(data.bosses);
+    }
+
+    /** Rows for the farming-session report. */
+    public List<BossRow> sessionRows() {
+        return rowsFrom(data.sessionBosses);
+    }
+
+    private List<BossRow> rowsFrom(Map<String, BossStats> source) {
         List<BossRow> out = new ArrayList<>();
-        for (Map.Entry<String, BossStats> e : data.bosses.entrySet()) {
+        for (Map.Entry<String, BossStats> e : source.entrySet()) {
             BossStats bs = e.getValue();
             if (bs.kills == 0 && bs.drops.isEmpty() && bs.categories.isEmpty() && bs.rubles == 0) continue;
             out.add(new BossRow(display(e.getKey()), bs.kills, bs.rubles,
@@ -614,6 +656,7 @@ public final class Tracker {
 
     private void logRubles(long now, double amount) {
         rubleLog.addLast(new double[] {now, amount});
+        if (sessionOn(now)) data.sessionRubles += amount;
         long keep = Math.max(70L * 60_000L, data.buffSeconds * 1000L + 600_000L);
         while (!rubleLog.isEmpty() && now - (long) rubleLog.peekFirst()[0] > keep) rubleLog.removeFirst();
     }
@@ -681,6 +724,131 @@ public final class Tracker {
             out.add("All buffs with a known price: " + data.buffsCounted + ", "
                     + String.format(Locale.ROOT, "%+,.0f", data.buffNetTotal) + " rubles net.");
         }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ farming session
+
+    private boolean sessionOn(long now) {
+        return data.sessionActive && now < data.sessionEnd;
+    }
+
+    private BossStats sessionStats(String key) {
+        return data.sessionBosses.computeIfAbsent(key, k -> new BossStats());
+    }
+
+    public String startSession(int minutes) {
+        long now = System.currentTimeMillis();
+        if (sessionOn(now)) {
+            return "A farming session is already running (" + fmt(data.sessionEnd - now) + " left). Use /bt session stop first.";
+        }
+        data.sessionActive = true;
+        data.sessionStart = now;
+        data.sessionEnd = now + minutes * 60_000L;
+        data.sessionEndedAt = 0;
+        data.sessionRubles = 0;
+        data.sessionBosses = new TreeMap<>();
+        sessionFinished = false;
+        dirty = true;
+        return "Farming session started for " + minutes + " min (until " + LocalTime.now().plusMinutes(minutes).format(CLOCK)
+                + "). Kills and drops are counted separately from now on. /bt session stop ends it early.";
+    }
+
+    public String stopSession() {
+        long now = System.currentTimeMillis();
+        if (!sessionOn(now)) return "No farming session is running.";
+        finishSession(now);
+        return "Farming session stopped.";
+    }
+
+    private void finishSession(long endMs) {
+        data.sessionActive = false;
+        data.sessionEndedAt = endMs;
+        sessionFinished = true;
+        dirty = true;
+        int kills = 0;
+        for (BossStats b : data.sessionBosses.values()) kills += b.kills;
+        outbox.add("Farming session over after " + fmt(endMs - data.sessionStart) + ": " + kills + " kills, "
+                + n0(data.sessionRubles) + " rubles looted.");
+    }
+
+    /** True once after a session has ended; the client then shows the clickable "see your stats" message. */
+    public boolean consumeSessionFinished() {
+        boolean f = sessionFinished;
+        sessionFinished = false;
+        return f;
+    }
+
+    public List<String> sessionStatusLines() {
+        List<String> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        if (sessionOn(now)) {
+            int kills = 0;
+            for (BossStats b : data.sessionBosses.values()) kills += b.kills;
+            out.add("Farming session: " + fmt(data.sessionEnd - now) + " left. So far " + kills + " kills, "
+                    + n0(data.sessionRubles) + " rubles looted.");
+            out.add("/bt session report shows the breakdown, /bt session stop ends it.");
+        } else if (data.sessionStart > 0) {
+            out.add("No session is running. Last one: " + sessionSubtitle() + ". /bt session report shows its stats.");
+        } else {
+            out.add("No session yet. /bt session start [minutes] begins one (default " + cfg.sessionDefaultMinutes + ").");
+        }
+        return out;
+    }
+
+    /** One line of totals under the session report heading, or null if there has been no session. */
+    public String sessionSubtitle() {
+        if (data.sessionStart <= 0) return null;
+        long end = data.sessionActive ? System.currentTimeMillis() : data.sessionEndedAt;
+        long elapsed = Math.max(0, end - data.sessionStart);
+        String s = "Session " + fmt(elapsed) + (data.sessionActive ? " so far" : "") + " | looted " + n0(data.sessionRubles) + " rubles";
+        if (elapsed >= 60_000L) s += " (" + n0(data.sessionRubles * 3_600_000.0 / elapsed) + " per hour)";
+        return s;
+    }
+
+    // ------------------------------------------------------------------ linked timers
+
+    private void rebuildLinks() {
+        links.clear();
+        if (cfg.linkedTimers == null) return;
+        cfg.linkedTimers.forEach((from, tos) -> {
+            if (tos != null && !key(from).isEmpty()) links.put(key(from), new ArrayList<>(tos));
+        });
+    }
+
+    public String addLink(String spec) {
+        String[] parts = spec.split(">", 2);
+        if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) {
+            return "Use: /bt link add <boss that was killed> > <boss that should also get a timer>";
+        }
+        String from = parts[0].trim(), to = parts[1].trim();
+        String existing = from;
+        for (String k : cfg.linkedTimers.keySet()) if (key(k).equals(key(from))) existing = k;
+        List<String> list = cfg.linkedTimers.computeIfAbsent(existing, x -> new ArrayList<>());
+        for (String t : list) if (key(t).equals(key(to))) return to + " is already linked to " + from + ".";
+        list.add(to);
+        rebuildLinks();
+        return "When " + from + " is killed, " + to + " now gets a timer of the same length.";
+    }
+
+    public String removeLink(String spec) {
+        String[] parts = spec.split(">", 2);
+        if (parts.length != 2) return "Use: /bt link remove <boss that was killed> > <linked boss>";
+        String f = key(parts[0]), t = key(parts[1]);
+        boolean[] removed = {false};
+        cfg.linkedTimers.forEach((from, tos) -> {
+            if (key(from).equals(f) && tos.removeIf(x -> key(x).equals(t))) removed[0] = true;
+        });
+        cfg.linkedTimers.values().removeIf(List::isEmpty);
+        rebuildLinks();
+        return removed[0] ? "Link removed." : "No such link.";
+    }
+
+    public List<String> linkLines() {
+        List<String> out = new ArrayList<>();
+        cfg.linkedTimers.forEach((from, tos) -> out.add(from + "  >  " + String.join(", ", tos)));
+        if (out.isEmpty()) out.add("No linked timers. /bt link add <boss killed> > <boss that also gets a timer>");
+        else out.add(0, "When the boss on the left is killed, the ones on the right get a timer of the same length:");
         return out;
     }
 

@@ -19,6 +19,8 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
@@ -41,6 +43,7 @@ public final class BossTrackerClient implements ClientModInitializer {
 
     private static volatile boolean openGui;
     private static volatile boolean openHud;
+    private static volatile boolean openSessionReport;
 
     private static volatile boolean hotbarOut;
     private int mismatchSamples;
@@ -78,6 +81,10 @@ public final class BossTrackerClient implements ClientModInitializer {
                 openHud = false;
                 mc.setScreenAndShow(new HudEditScreen(config, tracker));
             }
+            if (openSessionReport) {
+                openSessionReport = false;
+                mc.setScreenAndShow(new StatsScreen(tracker.sessionRows(), "Farming session", tracker.sessionSubtitle(), false));
+            }
             Screen s = mc.gui.screen();
             if (s != null && s.getClass().getName().contains(".dialog.")) {
                 if (s != watched) {
@@ -99,6 +106,15 @@ public final class BossTrackerClient implements ClientModInitializer {
             if (tick % 20 == 0 && mc.player != null) {
                 for (String note : tracker.tickSecond()) {
                     mc.player.sendSystemMessage(Component.literal("[BossTracker] " + note));
+                }
+                if (tracker.consumeSessionFinished()) {
+                    // clicking the green text runs /bt session report, which opens the stats window
+                    mc.player.sendSystemMessage(Component.literal("[BossTracker] Farming session finished. ")
+                            .append(Component.literal("[Click here to see your stats]").withStyle(s -> s
+                                    .withColor(ChatFormatting.GREEN)
+                                    .withUnderlined(true)
+                                    .withClickEvent(new ClickEvent.RunCommand("/bt session report"))))
+                            .append(Component.literal(" (or type /bt session report)")));
                 }
             }
             if (tick % 600 == 0) tracker.save();
@@ -202,6 +218,49 @@ public final class BossTrackerClient implements ClientModInitializer {
                 }))
                 .then(hotbarNode("hotbar"))
                 .then(hotbarNode("hand"))
+                .then(ClientCommands.literal("session")
+                        .executes(c -> {
+                            tracker.sessionStatusLines().forEach(l -> reply(c.getSource(), l));
+                            return 1;
+                        })
+                        .then(ClientCommands.literal("start")
+                                .executes(c -> {
+                                    reply(c.getSource(), tracker.startSession(Math.max(1, config.sessionDefaultMinutes)));
+                                    return 1;
+                                })
+                                .then(ClientCommands.argument("minutes", IntegerArgumentType.integer(1, 720)).executes(c -> {
+                                    reply(c.getSource(), tracker.startSession(IntegerArgumentType.getInteger(c, "minutes")));
+                                    return 1;
+                                })))
+                        .then(ClientCommands.literal("stop").executes(c -> {
+                            reply(c.getSource(), tracker.stopSession());
+                            return 1;
+                        }))
+                        .then(ClientCommands.literal("status").executes(c -> {
+                            tracker.sessionStatusLines().forEach(l -> reply(c.getSource(), l));
+                            return 1;
+                        }))
+                        .then(ClientCommands.literal("report").executes(c -> {
+                            openSessionReport = true;
+                            return 1;
+                        })))
+                .then(ClientCommands.literal("link")
+                        .executes(c -> {
+                            tracker.linkLines().forEach(l -> reply(c.getSource(), l));
+                            return 1;
+                        })
+                        .then(ClientCommands.literal("add")
+                                .then(ClientCommands.argument("spec", StringArgumentType.greedyString()).executes(c -> {
+                                    reply(c.getSource(), tracker.addLink(StringArgumentType.getString(c, "spec")));
+                                    config.save();
+                                    return 1;
+                                })))
+                        .then(ClientCommands.literal("remove")
+                                .then(ClientCommands.argument("spec", StringArgumentType.greedyString()).executes(c -> {
+                                    reply(c.getSource(), tracker.removeLink(StringArgumentType.getString(c, "spec")));
+                                    config.save();
+                                    return 1;
+                                }))))
                 .then(ClientCommands.literal("buff").executes(c -> {
                     tracker.buffLines().forEach(l -> reply(c.getSource(), l));
                     return 1;

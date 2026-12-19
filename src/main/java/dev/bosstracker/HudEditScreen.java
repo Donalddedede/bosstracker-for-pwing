@@ -3,6 +3,7 @@ package dev.bosstracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -27,6 +28,7 @@ public final class HudEditScreen extends Screen {
     private HudRenderer.Rect rect;
     private boolean dragging;
     private double grabX, grabY;
+    private boolean wasDown;
     private Button sizeLabel, colours, byTime, background, shadow;
 
     HudEditScreen(Config cfg, Tracker tracker) {
@@ -112,14 +114,36 @@ public final class HudEditScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);   // background and buttons
-        g.centeredText(this.font, "Drag the timers to move them. Arrow keys nudge (hold Shift for 10 px). Esc or Done to finish.",
+        g.centeredText(this.font, "Click and drag the timers to move them (arrow keys fine-tune). Esc or Done to finish.",
                 this.width / 2, 12, 0xFFFFFFFF);
+        // Dragging is driven by polling the mouse every frame, so it does not depend on drag events being delivered.
+        boolean down = Minecraft.getInstance().mouseHandler.isLeftPressed();
+        if (down && !wasDown && !dragging && rect != null
+                && new HudRenderer.Rect(rect.x() - 4, rect.y() - 4, rect.w() + 8, rect.h() + 8).contains(mouseX, mouseY)
+                && !overWidget(mouseX, mouseY)) {
+            dragging = true;
+            grabX = mouseX - rect.x();
+            grabY = mouseY - rect.y();
+        }
+        if (dragging) {
+            if (down && rect != null) {
+                cfg.hudX = clamp((int) Math.round(mouseX - grabX), 0, Math.max(0, this.width - rect.w()));
+                cfg.hudY = clamp((int) Math.round(mouseY - grabY), 0, Math.max(0, this.height - rect.h()));
+            } else {
+                dragging = false;
+                cfg.save();
+            }
+        }
+        wasDown = down;
+
         List<Tracker.HudLine> lines = tracker.hudLines();
         if (lines.isEmpty()) lines = SAMPLE;   // nothing active right now: show an example so you can style it
         rect = HudRenderer.draw(g, Minecraft.getInstance(), cfg, lines, "Hotbar out of order: /bt hotbar restore",
                 cfg.hudX, cfg.hudY);
         if (rect != null) {
-            g.outline(rect.x() - 2, rect.y() - 2, rect.w() + 4, rect.h() + 4, dragging ? 0xFFFFFF55 : 0xFF8899AA);
+            boolean hover = rect.contains(mouseX, mouseY);
+            g.outline(rect.x() - 2, rect.y() - 2, rect.w() + 4, rect.h() + 4,
+                    dragging ? 0xFFFFFF55 : hover ? 0xFF88FF88 : 0xFF8899AA);
         }
     }
 
@@ -181,6 +205,13 @@ public final class HudEditScreen extends Screen {
     @Override
     public void removed() {
         cfg.save();
+    }
+
+    private boolean overWidget(double x, double y) {
+        for (GuiEventListener child : this.children()) {
+            if (child.isMouseOver(x, y)) return true;
+        }
+        return false;
     }
 
     private static int clamp(int v, int lo, int hi) {
