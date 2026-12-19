@@ -1,8 +1,8 @@
-net.minecraft.client.gui.GuiGraphicsExtractor
-org.joml.Matrix3x2fStack
-net.minecraft.client.gui.Font
-net.minecraft.client.input.MouseButtonEvent
-net.minecraft.client.input.KeyEvent
-net.minecraft.client.gui.screens.Screen
-net.minecraft.client.gui.components.events.GuiEventListener
-net.minecraft.client.gui.components.AbstractWidget
+net.minecraft.client.MouseHandler
+net.minecraft.network.chat.ClickEvent
+net.minecraft.network.chat.ClickEvent$RunCommand
+net.minecraft.network.chat.Style
+net.minecraft.network.chat.MutableComponent
+net.minecraft.client.Minecraft
+net.minecraft.client.gui.components.events.AbstractContainerEventHandler
+net.minecraft.client.gui.components.events.ContainerEventHandler
