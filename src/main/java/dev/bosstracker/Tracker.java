@@ -54,6 +54,13 @@ public final class Tracker {
         public Map<String, Long> learnedRespawn = new LinkedHashMap<>(); // key -> full interval in seconds
         public long buffEndsAt;
         public String buffLabel;                                    // e.g. "+100%"
+        public int buffPct;                                         // bonus of the current/last buff, e.g. 100
+        public long buffSeconds;                                    // its length
+        public long buffStartedAt;                                  // epoch ms, 0 = no unreported buff
+        public long buffCost;                                       // rubles paid for it, 0 = unknown
+        public int buffsCounted;                                    // buffs with a known cost, all time
+        public double buffNetTotal;                                 // their summed profit, all time
+        public String lastBuffReport;
         public String lastBoss;                                     // key of your latest own kill
         public long lastBossAt;
     }
@@ -88,6 +95,13 @@ public final class Tracker {
     private final Set<String> notified = new HashSet<>();
     private final Set<String> ignored = new HashSet<>();
     private final Set<String> noTimer = new HashSet<>();
+    private final Deque<double[]> rubleLog = new ArrayDeque<>();   // {time ms, amount} of EVERY "You loot N Rubles" line
+    private final long logStartedAt = System.currentTimeMillis();
+    private final Deque<String> outbox = new ArrayDeque<>();       // chat notes waiting to be shown
+    private Pattern buffCost;
+    private int pendingCostPct;
+    private long pendingCost;
+    private long pendingCostAt;
     private List<String> lastScreen = new ArrayList<>();
     private volatile List<HudLine> hudCache = List.of();
     private final Map<String, Integer> builtinSeconds = new HashMap<>();   // key -> seconds
@@ -124,6 +138,7 @@ public final class Tracker {
         buffEnd = pat(cfg.buffEndPattern);
         screenResp = pat(cfg.screenRespawnPattern);
         royalGem = pat(cfg.royalGemPattern);
+        buffCost = pat(cfg.buffCostPattern);
         noTimer.clear();
         if (cfg.noTimerBosses != null) for (String n : cfg.noTimerBosses) noTimer.add(key(n));
         ignored.clear();
@@ -207,16 +222,32 @@ public final class Tracker {
 
         try {
             Matcher m;
+            if (buffCost != null && (m = buffCost.matcher(s)).find()) {
+                // the shop shows the price before you confirm; remember it for the buff that starts next
+                String pctText = optionalGroup(m, "pct");
+                pendingCostPct = pctText == null ? 0 : Integer.parseInt(pctText);
+                pendingCost = Long.parseLong(m.group("cost").replace(",", ""));
+                pendingCostAt = now;
+            }
             if (buffEnd != null && buffEnd.matcher(s).find()) {
+                if (data.buffStartedAt > 0) finishBuff(now);
                 data.buffEndsAt = 0;
                 dirty = true;
             }
             if (buffStart != null && (m = buffStart.matcher(s)).find()) {
                 long secs = parseDuration(m.group("time"));
                 if (secs > 0) {
+                    if (data.buffStartedAt > 0) finishBuff(now);   // a new buff replaced one that was still running
                     data.buffEndsAt = now + secs * 1000L;
                     String pct = optionalGroup(m, "pct");
                     data.buffLabel = pct == null ? null : "+" + pct + "%";
+                    data.buffPct = pct == null ? 0 : Integer.parseInt(pct);
+                    data.buffSeconds = secs;
+                    data.buffStartedAt = now;
+                    boolean priceFresh = pendingCost > 0 && now - pendingCostAt <= 120_000L
+                            && (pendingCostPct == 0 || pendingCostPct == data.buffPct);
+                    data.buffCost = priceFresh ? pendingCost : 0;
+                    pendingCost = 0;
                     dirty = true;
                 }
             }
@@ -247,6 +278,7 @@ public final class Tracker {
             if (rubles != null && (m = rubles.matcher(s)).find()) {
                 Ev ev = new Ev();
                 ev.rubles = Double.parseDouble(m.group("amount").replace(",", ""));
+                logRubles(now, ev.rubles);
                 addEvent(ev, now);
             }
         } catch (Exception e) {
@@ -404,9 +436,11 @@ public final class Tracker {
             }
         }
         if (data.buffEndsAt > 0 && now > data.buffEndsAt + 5_000L) {
+            if (data.buffStartedAt > 0) finishBuff(data.buffEndsAt);   // no end message seen: use the scheduled end
             data.buffEndsAt = 0;
             dirty = true;
         }
+        while (!outbox.isEmpty()) out.add(outbox.poll());
         return out;
     }
 
@@ -573,6 +607,80 @@ public final class Tracker {
             out.add(e.getValue() + ": " + fmt(secs * 1000L) + " (" + source + ")");
         }
         if (out.isEmpty()) out.add("No bosses seen yet. Default respawn: " + fmt(cfg.defaultRespawnSeconds * 1000L) + ".");
+        return out;
+    }
+
+    // ------------------------------------------------------------------ ruble buff report
+
+    private void logRubles(long now, double amount) {
+        rubleLog.addLast(new double[] {now, amount});
+        long keep = Math.max(70L * 60_000L, data.buffSeconds * 1000L + 600_000L);
+        while (!rubleLog.isEmpty() && now - (long) rubleLog.peekFirst()[0] > keep) rubleLog.removeFirst();
+    }
+
+    private static String n0(double v) {
+        return String.format(Locale.ROOT, "%,.0f", v);
+    }
+
+    /**
+     * Called when a ruble buff ends. Adds up every "You loot N Rubles" line in the buff's length counted back from
+     * the end, works out how much of it the bonus was, compares that with the price, and queues a chat report.
+     * The loot lines already include the bonus (checked in a real log: Loki pays 600, and 1,200 with a +100% buff),
+     * so the buff's share of a total T at +P% is T * P / (100 + P).
+     */
+    private void finishBuff(long endMs) {
+        long startedAt = data.buffStartedAt;
+        data.buffStartedAt = 0;
+        dirty = true;
+        if (!cfg.buffSummary || data.buffSeconds <= 0) return;
+        long from = Math.max(startedAt, endMs - data.buffSeconds * 1000L);
+        double total = 0;
+        int pickups = 0;
+        for (double[] r : rubleLog) {
+            if (r[0] >= from && r[0] <= endMs + 1500L) {
+                total += r[1];
+                pickups++;
+            }
+        }
+        boolean partial = logStartedAt > from;   // the game was started after the buff began
+        int p = data.buffPct;
+        double bonus = p > 0 ? total * p / (100.0 + p) : 0;
+        List<String> report = new ArrayList<>();
+        report.add("Ruble buff +" + p + "% (" + data.buffSeconds / 60 + " min) ended. You looted " + n0(total)
+                + " rubles during it (" + pickups + " pickups); about " + n0(bonus) + " of that came from the buff."
+                + (partial ? " The game was started mid-buff, so this may be incomplete." : ""));
+        if (data.buffCost > 0) {
+            double net = bonus - data.buffCost;
+            report.add("It cost " + n0(data.buffCost) + " rubles, so it " + (net >= 0 ? "paid off" : "did not pay off")
+                    + ": " + String.format(Locale.ROOT, "%+,.0f", net) + " rubles net.");
+            if (!partial) {
+                data.buffsCounted++;
+                data.buffNetTotal += net;
+                report.add("All buffs so far: " + data.buffsCounted + " bought, "
+                        + String.format(Locale.ROOT, "%+,.0f", data.buffNetTotal) + " rubles net.");
+            }
+        } else {
+            report.add("The price was not seen (it shows in the shop before you confirm), so I cannot say if it paid off.");
+        }
+        data.lastBuffReport = String.join(" ", report);
+        outbox.addAll(report);
+    }
+
+    /** For /bt buff: the current buff and the last report. */
+    public List<String> buffLines() {
+        List<String> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        if (data.buffEndsAt > now) {
+            out.add("Ruble buff " + (data.buffLabel != null ? data.buffLabel : "") + ": " + fmt(data.buffEndsAt - now) + " left"
+                    + (data.buffCost > 0 ? " (cost " + n0(data.buffCost) + ")" : "") + ".");
+        } else {
+            out.add("No ruble buff is active.");
+        }
+        if (data.lastBuffReport != null) out.add("Last buff: " + data.lastBuffReport);
+        if (data.buffsCounted > 0) {
+            out.add("All buffs with a known price: " + data.buffsCounted + ", "
+                    + String.format(Locale.ROOT, "%+,.0f", data.buffNetTotal) + " rubles net.");
+        }
         return out;
     }
 

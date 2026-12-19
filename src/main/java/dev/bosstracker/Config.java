@@ -49,6 +49,11 @@ public final class Config {
     /** GUESS. Example: "Your ruble buff has expired" */
     public String buffEndPattern = DEFAULT_BUFF_END;
 
+    /** Real line: "Click again to buy +50% Rubles for 15 minutes for 2,500 Rubles." Needs groups "pct" and "cost". */
+    public String buffCostPattern = "(?i)click again to buy \\+?(?<pct>\\d+)%\\s+rubles for [^.]*? for (?<cost>[\\d,]+) rubles";
+    /** When a ruble buff ends, report in chat what it earned and whether it paid for itself. */
+    public boolean buffSummary = true;
+
     /** VERIFIED (from the wiki screenshots). Applied to Boss Wiki page text, e.g. "Respawn 28m 2s". Group "time". */
     public String screenRespawnPattern = "(?i)\\brespawn\\b\\D*(?<time>\\d[\\dhms ]*)";
 

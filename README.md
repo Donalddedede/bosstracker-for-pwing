@@ -78,6 +78,7 @@ the number in use for every boss and where it came from.
 - Single loot lines: `Gemstone: <name>` and `Rune: <name> (in your rune bag)`.
 - Rubles: `You loot 121.0 Rubles.`
 - Wiki page text: `Respawn 28m 2s`.
+- Buff price: `Click again to buy +50% Rubles for 15 minutes for 2,500 Rubles.` (shown before you confirm).
 - Ruble buff: `Ruble Shop » +100% Rubles from kills for 15m.` starts it, `Ruble Shop » Your Ruble buff has worn off.` ends it.
 - Boss names can contain spaces (`Floating Lich King got killed by ...`).
 

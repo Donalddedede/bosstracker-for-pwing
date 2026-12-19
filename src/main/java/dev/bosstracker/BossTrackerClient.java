@@ -202,6 +202,10 @@ public final class BossTrackerClient implements ClientModInitializer {
                 }))
                 .then(hotbarNode("hotbar"))
                 .then(hotbarNode("hand"))
+                .then(ClientCommands.literal("buff").executes(c -> {
+                    tracker.buffLines().forEach(l -> reply(c.getSource(), l));
+                    return 1;
+                }))
                 .then(ClientCommands.literal("notimer")
                         .executes(c -> {
                             reply(c.getSource(), noTimerSummary());

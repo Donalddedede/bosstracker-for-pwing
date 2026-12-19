@@ -32,6 +32,10 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 
 **3. Ruble buff timer**
 - Starts a countdown from the buff-start message and clears it on the expiry message.
+- When a buff ends, the mod adds up every "You loot N Rubles" line from the buff's length counted back from the end and reports
+  in chat: rubles looted, how much of that the bonus gave you (loot lines already include the bonus, so it is total x
+  bonus / (100 + bonus)), the price you paid (read from the shop's "Click again to buy" prompt) and the net result.
+  `/bt buff` shows the current buff, the last report and the running total. Turn the report off with `buffSummary`.
 - Wording confirmed from a real log ("Ruble Shop » +100% Rubles from kills for 15m" and "Your Ruble buff has worn off"). The HUD shows the bonus, for example "Ruble buff +100%: 14:32".
 
 **4. Wiki screen reader**
@@ -72,6 +76,7 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 | `/bt hotbar auto on / off` | Automatic hotbar restore (default off) |
 | `/bt hotbar check [ticks]` | Show or set how often the hotbar is checked (default 10 ticks) |
 | `/bt hud` | Edit the timer HUD: drag, size, colours |
+| `/bt buff` | Current ruble buff, last profit report, running total |
 | `/bt notimer [add / remove <boss>]` | Bosses counted in statistics but never timed |
 | `/bt hud toggle` / `/bt hud reset` | Hide or show the HUD / restore its defaults |
 | `/bt reload` | Re-read `config.json` |
