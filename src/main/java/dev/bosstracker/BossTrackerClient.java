@@ -110,7 +110,7 @@ public final class BossTrackerClient implements ClientModInitializer {
                 if (tracker.consumeSessionFinished()) {
                     // clicking the green text runs /bt session report, which opens the stats window
                     mc.player.sendSystemMessage(Component.literal("[BossTracker] Farming session finished. ")
-                            .append(Component.literal("[Click here to see your stats]").withStyle(s -> s
+                            .append(Component.literal("[Click here to see your stats]").withStyle(style -> style
                                     .withColor(ChatFormatting.GREEN)
                                     .withUnderlined(true)
                                     .withClickEvent(new ClickEvent.RunCommand("/bt session report"))))
