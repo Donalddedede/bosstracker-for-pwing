@@ -40,6 +40,13 @@ jobs:
                 javap -p -cp "$J:$JOML" "$CLS" 2>&1 | head -600
               done < inspect-classes.txt
             fi
+            if [ -f inspect-code.txt ]; then
+              while read -r CLS; do
+                [ -z "$CLS" ] && continue
+                echo; echo "######## CODE $CLS"
+                javap -p -c -cp "$J:$JOML" "$CLS" 2>&1
+              done < inspect-code.txt
+            fi
           } > inspect.txt 2>&1 || true
 
       - name: Publish jar as a release

@@ -1,0 +1,5 @@
+net.minecraft.client.MouseHandler
+net.minecraft.client.KeyboardHandler
+net.minecraft.client.gui.screens.Screen
+net.minecraft.client.gui.components.events.AbstractContainerEventHandler
+net.minecraft.client.gui.components.events.ContainerEventHandler
