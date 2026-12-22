@@ -1,8 +1,0 @@
-net.minecraft.world.scores.Scoreboard
-net.minecraft.world.scores.Objective
-net.minecraft.world.scores.DisplaySlot
-net.minecraft.world.scores.PlayerTeam
-net.minecraft.world.scores.PlayerScoreEntry
-net.minecraft.world.scores.ScoreHolder
-net.minecraft.world.scores.ReadOnlyScoreInfo
-net.minecraft.world.level.Level

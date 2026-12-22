@@ -57,6 +57,9 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
   in chat: rubles looted, how much of that the bonus gave you (loot lines already include the bonus, so it is total x
   bonus / (100 + bonus)), the price you paid (read from the shop's "Click again to buy" prompt) and the net result.
   `/bt buff` shows the current buff, the last report and the running total. Turn the report off with `buffSummary`.
+- It also reads your ruble balance from the "Rubles:" line on the scoreboard sidebar, just after the buff starts and just after it
+  ends. Rubles that arrive without a chat message are then counted as income, and if your balance rose by less than the chat
+  lines add up to, the report says you spent some. `/bt buff` shows the balance it is reading. Turn this off with `buffUseBalance`.
 - Wording confirmed from a real log ("Ruble Shop » +100% Rubles from kills for 15m" and "Your Ruble buff has worn off"). The HUD shows the bonus, for example "Ruble buff +100%: 14:32".
 
 **4. Wiki screen reader**

@@ -26,6 +26,11 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Scoreboard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -103,7 +108,10 @@ public final class BossTrackerClient implements ClientModInitializer {
             } else {
                 watched = null;
             }
-            if (tick % 5 == 0) tracker.refreshHud();
+            if (tick % 5 == 0) {
+                tracker.refreshHud();
+                tracker.sampleBalance(readRublesLine(mc), System.currentTimeMillis());
+            }
             if (tick % Math.max(5, config.hotbarCheckTicks) == 0) {
                 checkHotbar(mc);
                 if (config.autoRestoreHotbar) HOTBAR.autoCheck(mc, tick, config);
@@ -169,6 +177,21 @@ public final class BossTrackerClient implements ClientModInitializer {
         hotbarOut = false;
         mismatchSamples = 0;
         hotbarAlerted = false;
+    }
+
+    /** The sidebar line that holds your ruble balance (e.g. "Rubles: * 408.96k"), or null if the sidebar has none. */
+    private static String readRublesLine(Minecraft mc) {
+        if (mc.level == null) return null;
+        Scoreboard board = mc.level.getScoreboard();
+        Objective sidebar = board.getDisplayObjective(DisplaySlot.SIDEBAR);
+        if (sidebar == null) return null;
+        for (PlayerScoreEntry entry : board.listPlayerScores(sidebar)) {
+            if (entry.isHidden()) continue;
+            // build the line the way the game draws it: team prefix + name + team suffix
+            String text = PlayerTeam.formatNameForTeam(board.getPlayersTeam(entry.owner()), entry.ownerName()).getString();
+            if (text.toLowerCase(Locale.ROOT).contains("rubles")) return text;
+        }
+        return null;
     }
 
     private static void drawHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {

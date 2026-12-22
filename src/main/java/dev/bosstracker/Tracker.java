@@ -62,6 +62,9 @@ public final class Tracker {
         public int buffsCounted;                                    // buffs with a known cost, all time
         public double buffNetTotal;                                 // their summed profit, all time
         public String lastBuffReport;
+        public double buffBalanceStart = -1;                        // scoreboard balance just after the buff began, -1 = unknown
+        public long buffBalanceStartAt;
+        public double buffBalanceRes;                               // how coarse that reading was (the sidebar rounds)
         // farming session (stats counted only between start and end)
         public boolean sessionActive;
         public long sessionStart;
@@ -108,6 +111,15 @@ public final class Tracker {
     private final long logStartedAt = System.currentTimeMillis();
     private final Deque<String> outbox = new ArrayDeque<>();       // chat notes waiting to be shown
     private Pattern buffCost;
+    private Pattern balance;
+    private double lastBalance = -1;
+    private double lastBalanceRes;
+    private long lastBalanceAt;
+    private String lastBalanceText = "";
+    private boolean awaitingStart;
+    private long awaitStartAt;
+    private long finishAt;
+    private long pendingEndMs;
     private final Map<String, List<String>> links = new HashMap<>();   // killed boss key -> bosses that also get a timer
     private boolean sessionFinished;
     private int pendingCostPct;
@@ -150,6 +162,7 @@ public final class Tracker {
         screenResp = pat(cfg.screenRespawnPattern);
         royalGem = pat(cfg.royalGemPattern);
         buffCost = pat(cfg.buffCostPattern);
+        balance = pat(cfg.balancePattern);
         rebuildLinks();
         noTimer.clear();
         if (cfg.noTimerBosses != null) for (String n : cfg.noTimerBosses) noTimer.add(key(n));
@@ -242,7 +255,7 @@ public final class Tracker {
                 pendingCostAt = now;
             }
             if (buffEnd != null && buffEnd.matcher(s).find()) {
-                if (data.buffStartedAt > 0) finishBuff(now);
+                if (data.buffStartedAt > 0) requestFinish(now);
                 data.buffEndsAt = 0;
                 dirty = true;
             }
@@ -256,6 +269,10 @@ public final class Tracker {
                     data.buffPct = pct == null ? 0 : Integer.parseInt(pct);
                     data.buffSeconds = secs;
                     data.buffStartedAt = now;
+                    data.buffBalanceStart = -1;       // read the balance a moment later, once the price has been taken off
+                    awaitingStart = true;
+                    awaitStartAt = now + 2000L;
+                    finishAt = 0;
                     boolean priceFresh = pendingCost > 0 && now - pendingCostAt <= 120_000L
                             && (pendingCostPct == 0 || pendingCostPct == data.buffPct);
                     data.buffCost = priceFresh ? pendingCost : 0;
@@ -468,10 +485,16 @@ public final class Tracker {
             }
         }
         if (data.buffEndsAt > 0 && now > data.buffEndsAt + 5_000L) {
-            if (data.buffStartedAt > 0) finishBuff(data.buffEndsAt);   // no end message seen: use the scheduled end
+            if (data.buffStartedAt > 0) requestFinish(data.buffEndsAt);   // no end message seen: use the scheduled end
             data.buffEndsAt = 0;
             dirty = true;
         }
+        if (finishAt > 0 && now >= finishAt) {   // the scoreboard has had a moment to catch up
+            long endMs = pendingEndMs;
+            finishAt = 0;
+            finishBuff(endMs);
+        }
+        if (data.buffStartedAt > 0 && data.buffEndsAt == 0 && finishAt == 0) data.buffStartedAt = 0;   // leftover from a closed game
         if (data.sessionActive && now >= data.sessionEnd) finishSession(data.sessionEnd);
         while (!outbox.isEmpty()) out.add(outbox.poll());
         return out;
@@ -672,27 +695,136 @@ public final class Tracker {
      * The loot lines already include the bonus (checked in a real log: Loki pays 600, and 1,200 with a +100% buff),
      * so the buff's share of a total T at +P% is T * P / (100 + P).
      */
+    /** Called a few times a second with the sidebar line that holds the ruble balance (null if there is none). */
+    public void sampleBalance(String sidebarLine, long now) {
+        if (balance == null || sidebarLine == null) return;
+        Matcher m = balance.matcher(strip(sidebarLine));
+        if (!m.find()) return;
+        try {
+            String num = m.group("num").replace(",", "");
+            String suf = optionalGroup(m, "suf");
+            double mult = 1;
+            if (suf != null && !suf.isEmpty()) {
+                switch (Character.toLowerCase(suf.charAt(0))) {
+                    case 'k' -> mult = 1e3;
+                    case 'm' -> mult = 1e6;
+                    case 'b' -> mult = 1e9;
+                    case 't' -> mult = 1e12;
+                    default -> mult = 1;
+                }
+            }
+            int dot = num.indexOf('.');
+            int decimals = dot < 0 ? 0 : num.length() - dot - 1;
+            lastBalance = Double.parseDouble(num) * mult;
+            lastBalanceRes = mult / Math.pow(10, decimals);   // the sidebar rounds, e.g. 408.96k is exact to 10 rubles
+            lastBalanceAt = now;
+            lastBalanceText = m.group().trim();
+            if (awaitingStart && now >= awaitStartAt) {
+                data.buffBalanceStart = lastBalance;
+                data.buffBalanceStartAt = now;
+                data.buffBalanceRes = lastBalanceRes;
+                awaitingStart = false;
+                dirty = true;
+            }
+        } catch (RuntimeException e) {
+            // an odd-looking line: ignore it
+        }
+    }
+
+    /** For /bt buff: what the mod currently reads from the scoreboard. */
+    public String balanceLine() {
+        if (lastBalance < 0 || System.currentTimeMillis() - lastBalanceAt > 10_000L) {
+            return "Scoreboard balance: not found (is there a \"Rubles:\" line on the sidebar?).";
+        }
+        return "Scoreboard balance: " + n0(lastBalance) + " (shown as \"" + lastBalanceText + "\", accurate to about "
+                + n0(lastBalanceRes) + ").";
+    }
+
+    private double chatSum(long afterMs, long uptoMs) {
+        double s = 0;
+        for (double[] r : rubleLog) if (r[0] > afterMs && r[0] <= uptoMs) s += r[1];
+        return s;
+    }
+
+    /** The buff ended at endMs. If a start balance exists, wait a moment so the scoreboard shows the final amount. */
+    private void requestFinish(long endMs) {
+        if (finishAt > 0) return;
+        if (cfg.buffUseBalance && data.buffBalanceStart >= 0) {
+            pendingEndMs = endMs;
+            finishAt = System.currentTimeMillis() + 2500L;
+        } else {
+            finishBuff(endMs);
+        }
+    }
+
     private void finishBuff(long endMs) {
         long startedAt = data.buffStartedAt;
         data.buffStartedAt = 0;
         dirty = true;
+        double balStart = data.buffBalanceStart;
+        long balStartAt = data.buffBalanceStartAt;
+        double balStartRes = data.buffBalanceRes;
+        data.buffBalanceStart = -1;
+        awaitingStart = false;
+        finishAt = 0;
         if (!cfg.buffSummary || data.buffSeconds <= 0) return;
+
         long from = Math.max(startedAt, endMs - data.buffSeconds * 1000L);
         double total = 0;
         int pickups = 0;
         for (double[] r : rubleLog) {
-            if (r[0] >= from && r[0] <= endMs + 1500L) {
+            if (r[0] >= from && r[0] <= endMs) {
                 total += r[1];
                 pickups++;
             }
         }
         boolean partial = logStartedAt > from;   // the game was started after the buff began
         int p = data.buffPct;
-        double bonus = p > 0 ? total * p / (100.0 + p) : 0;
+
+        // The scoreboard balance also counts rubles that never show up in chat.
+        double income = total;
+        boolean balanceUsed = false;
+        boolean balanceMissing = false;
+        String balanceLine = null;
+        if (cfg.buffUseBalance) {
+            boolean haveEnd = lastBalance >= 0 && System.currentTimeMillis() - lastBalanceAt <= 4_000L;
+            if (balStart >= 0 && haveEnd) {
+                // chat income that is already inside the start reading, or only inside the end reading, is corrected for
+                double gained = (lastBalance - balStart) + chatSum(startedAt, balStartAt) - chatSum(endMs, lastBalanceAt);
+                double res = Math.max(lastBalanceRes, balStartRes);
+                double hidden = gained - total;
+                String range = n0(balStart) + " -> " + n0(lastBalance);
+                if (hidden > res) {
+                    income = gained;
+                    balanceUsed = true;
+                    balanceLine = "Your rubles went " + range + ". Chat showed " + n0(total) + " of the income, and "
+                            + n0(hidden) + " more arrived without a chat message; that is counted too.";
+                } else if (hidden < -(2 * res + 1)) {
+                    balanceLine = "Your rubles went " + range + ", less than the chat lines add up to, so you probably spent about "
+                            + n0(-hidden) + " during the buff. Only the chat total is counted.";
+                } else {
+                    balanceLine = "Your rubles went " + range + ", which matches the chat lines.";
+                }
+                if (res >= 100) {
+                    balanceLine += " (The sidebar rounds your balance to about " + n0(res) + ", so small differences are noise.)";
+                }
+            } else {
+                balanceMissing = true;
+            }
+        }
+
+        double bonus = p > 0 ? income * p / (100.0 + p) : 0;
         List<String> report = new ArrayList<>();
-        report.add("Ruble buff +" + p + "% (" + data.buffSeconds / 60 + " min) ended. You looted " + n0(total)
-                + " rubles during it (" + pickups + " pickups); about " + n0(bonus) + " of that came from the buff."
+        report.add("Ruble buff +" + p + "% (" + data.buffSeconds / 60 + " min) ended. Income during it: " + n0(income) + " rubles"
+                + (balanceUsed ? " (" + n0(total) + " in chat + " + n0(income - total) + " that never showed in chat)"
+                : " (" + pickups + " pickups)")
+                + "; about " + n0(bonus) + " of that came from the buff."
                 + (partial ? " The game was started mid-buff, so this may be incomplete." : ""));
+        if (balanceLine != null) {
+            report.add(balanceLine);
+        } else if (balanceMissing) {
+            report.add("I could not read your balance from the scoreboard, so only chat lines were counted.");
+        }
         if (data.buffCost > 0) {
             double net = bonus - data.buffCost;
             report.add("It cost " + n0(data.buffCost) + " rubles, so it " + (net >= 0 ? "paid off" : "did not pay off")
@@ -720,6 +852,7 @@ public final class Tracker {
         } else {
             out.add("No ruble buff is active.");
         }
+        out.add(balanceLine());
         if (data.lastBuffReport != null) out.add("Last buff: " + data.lastBuffReport);
         if (data.buffsCounted > 0) {
             out.add("All buffs with a known price: " + data.buffsCounted + ", "
