@@ -1,2 +1,0 @@
-net.minecraft.client.input.KeyEvent
-net.minecraft.client.input.MouseButtonEvent

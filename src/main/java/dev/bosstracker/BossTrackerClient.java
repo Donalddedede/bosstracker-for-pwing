@@ -3,6 +3,9 @@ package dev.bosstracker;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
@@ -28,6 +31,8 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Passive client-side utility. It only READS text the game already received (chat/system messages and
@@ -218,6 +223,39 @@ public final class BossTrackerClient implements ClientModInitializer {
                 }))
                 .then(hotbarNode("hotbar"))
                 .then(hotbarNode("hand"))
+                .then(ClientCommands.literal("timers")
+                        .executes(c -> {
+                            tracker.intervalLines().forEach(l -> reply(c.getSource(), l));
+                            return 1;
+                        })
+                        .then(ClientCommands.literal("list").executes(c -> {
+                            tracker.intervalLines().forEach(l -> reply(c.getSource(), l));
+                            return 1;
+                        }))
+                        .then(ClientCommands.literal("add")
+                                .then(ClientCommands.argument("boss and time", StringArgumentType.greedyString())
+                                        .suggests(BossTrackerClient::bossSuggestions)
+                                        .executes(c -> {
+                                            reply(c.getSource(), tracker.setRespawnFromText(StringArgumentType.getString(c, "boss and time"), false));
+                                            config.save();
+                                            return 1;
+                                        })))
+                        .then(ClientCommands.literal("edit")
+                                .then(ClientCommands.argument("boss and time", StringArgumentType.greedyString())
+                                        .suggests(BossTrackerClient::bossSuggestions)
+                                        .executes(c -> {
+                                            reply(c.getSource(), tracker.setRespawnFromText(StringArgumentType.getString(c, "boss and time"), true));
+                                            config.save();
+                                            return 1;
+                                        })))
+                        .then(ClientCommands.literal("remove")
+                                .then(ClientCommands.argument("boss", StringArgumentType.greedyString())
+                                        .suggests(BossTrackerClient::bossSuggestions)
+                                        .executes(c -> {
+                                            reply(c.getSource(), tracker.removeRespawn(StringArgumentType.getString(c, "boss")));
+                                            config.save();
+                                            return 1;
+                                        }))))
                 .then(ClientCommands.literal("session")
                         .executes(c -> {
                             tracker.sessionStatusLines().forEach(l -> reply(c.getSource(), l));
@@ -428,6 +466,15 @@ public final class BossTrackerClient implements ClientModInitializer {
                             reply(c.getSource(), "Hotbar auto-restore OFF. The mod only warns you now.");
                             return 1;
                         })));
+    }
+
+    /** Tab completion for boss names: type a few letters, press Tab. */
+    private static CompletableFuture<Suggestions> bossSuggestions(CommandContext<FabricClientCommandSource> ctx, SuggestionsBuilder builder) {
+        String typedKey = Tracker.key(builder.getRemaining().toLowerCase(Locale.ROOT));
+        for (String name : tracker.knownBossNames()) {
+            if (typedKey.isEmpty() || Tracker.key(name).contains(typedKey)) builder.suggest(name);
+        }
+        return builder.buildFuture();
     }
 
     private static String noTimerSummary() {

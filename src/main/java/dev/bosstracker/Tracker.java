@@ -11,6 +11,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -850,6 +851,133 @@ public final class Tracker {
         if (out.isEmpty()) out.add("No linked timers. /bt link add <boss killed> > <boss that also gets a timer>");
         else out.add(0, "When the boss on the left is killed, the ones on the right get a timer of the same length:");
         return out;
+    }
+
+    // ------------------------------------------------------------------ manual respawn times (/bt timers)
+
+    /** Result of looking a typed name up among the known bosses. */
+    public record BossMatch(List<String> names, boolean exact) {}
+
+    /** Every boss the mod knows about, by key: the built-in list, bosses seen in chat or the wiki, and your own entries. */
+    private Map<String, String> knownBosses() {
+        Map<String, String> all = new TreeMap<>(builtinNames);
+        for (String k : data.bosses.keySet()) all.putIfAbsent(k, display(k));
+        for (String k : data.names.keySet()) all.putIfAbsent(k, display(k));
+        for (String n : cfg.respawnSeconds.keySet()) all.putIfAbsent(key(n), n);
+        if (cfg.noTimerBosses != null) for (String n : cfg.noTimerBosses) all.putIfAbsent(key(n), n);
+        return all;
+    }
+
+    /** Names for tab completion, sorted. */
+    public List<String> knownBossNames() {
+        List<String> names = new ArrayList<>(knownBosses().values());
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    /** Exact match first, then names that start with or contain what was typed, then near-misses (typos). */
+    public BossMatch findBoss(String typed) {
+        String k = key(typed);
+        if (k.isEmpty()) return new BossMatch(List.of(), false);
+        Map<String, String> all = knownBosses();
+        if (all.containsKey(k)) return new BossMatch(List.of(all.get(k)), true);
+        List<String> hits = new ArrayList<>();
+        for (Map.Entry<String, String> e : all.entrySet()) {
+            if (e.getKey().startsWith(k) || (k.length() >= 3 && e.getKey().contains(k))) hits.add(e.getValue());
+        }
+        if (!hits.isEmpty()) return new BossMatch(hits, false);
+        int limit = Math.max(1, k.length() / 4);
+        int best = Integer.MAX_VALUE;
+        List<String> near = new ArrayList<>();
+        for (Map.Entry<String, String> e : all.entrySet()) {
+            int d = distance(k, e.getKey());
+            if (d > limit) continue;
+            if (d < best) {
+                best = d;
+                near.clear();
+            }
+            if (d == best) near.add(e.getValue());
+        }
+        return new BossMatch(near, false);
+    }
+
+    private static int distance(String a, String b) {
+        int[] prev = new int[b.length() + 1];
+        int[] cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) prev[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] t = prev;
+            prev = cur;
+            cur = t;
+        }
+        return prev[b.length()];
+    }
+
+    /** "20m", "1h30m", "90s", "14:32" or just "20" (minutes). Returns seconds, or -1. */
+    static long parseUserTime(String text) {
+        String t = text.trim().toLowerCase(Locale.ROOT);
+        if (t.matches("\\d{1,4}")) return Long.parseLong(t) * 60;
+        return parseDuration(t.replaceAll("(?<=[a-z])(?=\\d)", " "));
+    }
+
+    /**
+     * Sets a boss's respawn time from text such as "Hydra King 3m" or "3m Hydra King". The boss name is matched
+     * loosely (typos, partial names). With mustExist (edit) an unknown boss is refused; otherwise (add) it is created.
+     */
+    public String setRespawnFromText(String spec, boolean mustExist) {
+        String usage = "Use: /bt timers " + (mustExist ? "edit" : "add")
+                + " <boss name> <time>   (time like 20m, 1h30m, 90s, or just 20 for minutes)";
+        String[] tok = spec.trim().split("\\s+");
+        if (tok.length < 2) return usage;
+        long secs = parseUserTime(tok[tok.length - 1]);
+        String name;
+        if (secs > 0) {
+            name = String.join(" ", Arrays.copyOfRange(tok, 0, tok.length - 1));
+        } else {
+            secs = parseUserTime(tok[0]);
+            if (secs <= 0) return "I could not find a time in that. " + usage;
+            name = String.join(" ", Arrays.copyOfRange(tok, 1, tok.length));
+        }
+        if (secs < 10 || secs > 7 * 86_400L) return "Pick a time between 10 seconds and 7 days.";
+
+        BossMatch m = findBoss(name);
+        if (m.names().size() > 1) return "Which one? " + String.join(", ", m.names()) + ". Type more of the name.";
+        String shown;
+        String note = "";
+        if (m.names().isEmpty()) {
+            if (mustExist) return "No boss like \"" + name + "\" is known yet. Use /bt timers add to create it.";
+            shown = name.trim();
+            note = " (new boss)";
+        } else {
+            shown = m.names().get(0);
+            if (!m.exact()) note = " (matched \"" + name.trim() + "\")";
+        }
+        String k = key(shown);
+        long before = respawnFor(k);
+        cfg.respawnSeconds.keySet().removeIf(n -> key(n).equals(k));
+        cfg.respawnSeconds.put(shown, (int) secs);
+        rememberName(k, shown, false);
+        dirty = true;
+        return shown + ": respawn time " + fmt(before * 1000L) + " -> " + fmt(secs * 1000L) + note
+                + ". It applies from the next kill; /bt start can set a running timer by hand.";
+    }
+
+    /** Removes your manual time for a boss so it goes back to the wiki / built-in / default time. */
+    public String removeRespawn(String name) {
+        BossMatch m = findBoss(name);
+        if (m.names().isEmpty()) return "No boss like \"" + name.trim() + "\" found.";
+        if (m.names().size() > 1) return "Which one? " + String.join(", ", m.names()) + ". Type more of the name.";
+        String shown = m.names().get(0);
+        String k = key(shown);
+        boolean removed = cfg.respawnSeconds.keySet().removeIf(n -> key(n).equals(k));
+        long now = respawnFor(k);
+        return removed ? shown + ": manual time removed, it uses " + fmt(now * 1000L) + " again."
+                : shown + " has no manual time; it already uses " + fmt(now * 1000L) + ".";
     }
 
     // ------------------------------------------------------------------ no-timer list (counted, never timed)

@@ -22,6 +22,15 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 - Loot lines within 3 seconds before or 5 seconds after your kill message are credited to that boss.
   This includes drops from the boss's minions, so ruble averages are approximate.
 
+**1c. Editing respawn times in the game**
+- `/bt timers` lists the respawn time used for every boss and where it came from.
+- `/bt timers add Hydra King 3m` sets a boss's time (or adds a new boss); `/bt timers edit ...` changes one that already
+  exists; `/bt timers remove Hydra King` goes back to the built-in/wiki time. The time can come first or last and can be
+  `20m`, `1h30m`, `90s` or just `20` (minutes).
+- Press Tab while typing a name to complete it from the known bosses. Partial names and small typos are matched too
+  ("hydr" or "Hidra King" find Hydra King); if several bosses fit, it lists them instead of guessing.
+- Your times win over the wiki and the built-in list, and are saved in `config.json`. They apply from the next kill.
+
 **2a. Linked timers**
 - Killing the Floating Lich King also starts a Skeleton King timer of the same length. The pairs are in `linkedTimers`
   in config.json. `/bt link` lists them, `/bt link add <boss killed> > <boss that also gets a timer>` and
@@ -34,7 +43,8 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
   window with the session's statistics and rubles per hour. `/bt session status`, `/bt session stop` also exist.
 
 **2c. Timer HUD customisation**
-- `/bt hud` opens an editor: click and drag the timer block anywhere (the arrow keys can fine-tune it),
+- `/bt hud` opens an editor. Move the timer block three ways: click it and click again to drop it, hold and drag it, or use the
+  < > ^ v buttons and the arrow keys. A grey debug line at the bottom shows what input the editor is receiving.
   make it smaller or larger (50% to 300%), switch the colour scheme, and turn the background and text shadow on or off.
 - Timers are colour-coded by time left: far away, under 5 minutes, under 1 minute, and respawned. Four schemes:
   default, colorblind-friendly, high contrast, plain white. Exact colours (#RRGGBB), the time thresholds, background
@@ -86,7 +96,8 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 | `/bt hotbar save / restore / show / clear` | Hotbar layout (alias: `/bt hand ...`) |
 | `/bt hotbar auto on / off` | Automatic hotbar restore (default off) |
 | `/bt hotbar check [ticks]` | Show or set how often the hotbar is checked (default 10 ticks) |
-| `/bt hud` | Edit the timer HUD: drag, size, colours |
+| `/bt hud` | Edit the timer HUD: drop, drag, size, colours |
+| `/bt timers [add / edit / remove]` | List, add, change or remove respawn times; names are auto-completed and typo-tolerant |
 | `/bt session [start [minutes] / stop / status / report]` | Farming session with its own stats |
 | `/bt link [add / remove <a> > <b>]` | Linked timers (default: Floating Lich King > Skeleton King) |
 | `/bt buff` | Current ruble buff, last profit report, running total |
