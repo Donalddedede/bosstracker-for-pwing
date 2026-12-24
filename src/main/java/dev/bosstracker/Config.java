@@ -53,6 +53,16 @@ public final class Config {
     public String buffCostPattern = "(?i)click again to buy \\+?(?<pct>\\d+)%\\s+rubles for [^.]*? for (?<cost>[\\d,]+) rubles";
     /** When a ruble buff ends, report in chat what it earned and whether it paid for itself. */
     public boolean buffSummary = true;
+
+    /**
+     * Kill announcements everyone on the server sees, including kills by OTHER players. Each needs groups "boss" and
+     * "killer". They only start respawn timers; statistics still count only your own kills.
+     */
+    public List<String> broadcastKillPatterns = new ArrayList<>(List.of(
+            "^\\[Broadcast\\] Looks like someone killed (?<boss>.+?), I think it was (?<killer>\\w+)",
+            "^\\[Broadcast\\] Looks like (?<boss>.+?) has been slain by (?<killer>\\w+)",
+            "^\\[Broadcast\\] (?<boss>[^\\[]+?) got killed by (?<killer>\\w+)",
+            "^\\[Broadcast\\] It appears the almighty (?<boss>.+?) has been banished by (?<killer>\\w+)"));
     /** The sidebar line with your ruble balance, e.g. "Rubles: * 408.96k". Needs group "num"; "suf" (k, m, b) is optional. */
     public String balancePattern = "(?i)rubles[^0-9]*(?<num>\\d[\\d,]*(?:\\.\\d+)?)\\s*(?<suf>[kmbt])?";
     /** Use the balance change on the scoreboard (it includes rubles that never show in chat) in the buff report. */

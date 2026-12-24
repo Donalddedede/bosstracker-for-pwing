@@ -112,6 +112,9 @@ public final class Tracker {
     private final Deque<String> outbox = new ArrayDeque<>();       // chat notes waiting to be shown
     private Pattern buffCost;
     private Pattern balance;
+    private final List<Pattern> broadcast = new ArrayList<>();
+    private final Deque<String> unmatchedKills = new ArrayDeque<>();
+    private static final Pattern KILLISH = Pattern.compile("(?i)\\b(killed|slain|defeated|banished|has fallen)\\b");
     private double lastBalance = -1;
     private double lastBalanceRes;
     private long lastBalanceAt;
@@ -163,6 +166,13 @@ public final class Tracker {
         royalGem = pat(cfg.royalGemPattern);
         buffCost = pat(cfg.buffCostPattern);
         balance = pat(cfg.balancePattern);
+        broadcast.clear();
+        if (cfg.broadcastKillPatterns != null) {
+            for (String rx : cfg.broadcastKillPatterns) {
+                Pattern p = pat(rx);
+                if (p != null) broadcast.add(p);
+            }
+        }
         rebuildLinks();
         noTimer.clear();
         if (cfg.noTimerBosses != null) for (String n : cfg.noTimerBosses) noTimer.add(key(n));
@@ -284,6 +294,12 @@ public final class Tracker {
                 recordKill(m.group("boss"), optionalGroup(m, "killer"), now);
                 return;
             }
+            for (Pattern bp : broadcast) {   // "[Broadcast] ..." kill announcements, including other players' kills
+                if ((m = bp.matcher(s)).find()) {
+                    recordKill(m.group("boss"), optionalGroup(m, "killer"), now);
+                    return;
+                }
+            }
             if (rareDrop != null && (m = rareDrop.matcher(s)).find()) {
                 for (Ev ev : parseItems(m.group("items"))) addEvent(ev, now);
                 return;
@@ -309,6 +325,11 @@ public final class Tracker {
                 ev.rubles = Double.parseDouble(m.group("amount").replace(",", ""));
                 logRubles(now, ev.rubles);
                 addEvent(ev, now);
+            } else if (KILLISH.matcher(s).find() && (!s.startsWith("[") || s.startsWith("[Broadcast]"))
+                    && !unmatchedKills.contains(s)) {
+                // sounds like a kill but matched nothing: keep it so /bt unmatched can show what the mod is missing
+                unmatchedKills.addLast(LocalTime.now().format(CLOCK) + " | " + s);
+                while (unmatchedKills.size() > 30) unmatchedKills.removeFirst();
             }
         } catch (Exception e) {
             // Most likely a pattern missing its named group, or a number that did not parse.
@@ -1064,18 +1085,11 @@ public final class Tracker {
      */
     public String setRespawnFromText(String spec, boolean mustExist) {
         String usage = "Use: /bt timers " + (mustExist ? "edit" : "add")
-                + " <boss name> <time>   (time like 20m, 1h30m, 90s, or just 20 for minutes)";
-        String[] tok = spec.trim().split("\\s+");
-        if (tok.length < 2) return usage;
-        long secs = parseUserTime(tok[tok.length - 1]);
-        String name;
-        if (secs > 0) {
-            name = String.join(" ", Arrays.copyOfRange(tok, 0, tok.length - 1));
-        } else {
-            secs = parseUserTime(tok[0]);
-            if (secs <= 0) return "I could not find a time in that. " + usage;
-            name = String.join(" ", Arrays.copyOfRange(tok, 1, tok.length));
-        }
+                + " <boss name> <time>   (time like 20m, 5m 30s, 1h30m, 5:30, or just 20 for minutes)";
+        TimeAndName tn = splitTimeAndName(spec, true);
+        if (tn == null || tn.name().isBlank()) return "I could not find a time in that. " + usage;
+        long secs = tn.seconds();
+        String name = tn.name();
         if (secs < 10 || secs > 7 * 86_400L) return "Pick a time between 10 seconds and 7 days.";
 
         BossMatch m = findBoss(name);
@@ -1098,6 +1112,103 @@ public final class Tracker {
         dirty = true;
         return shown + ": respawn time " + fmt(before * 1000L) + " -> " + fmt(secs * 1000L) + note
                 + ". It applies from the next kill; /bt start can set a running timer by hand.";
+    }
+
+    /** A time and a boss name taken out of one piece of text. */
+    public record TimeAndName(long seconds, String name) {}
+
+    private static boolean isUnitTime(String t) {
+        return t.matches("(?i)(\\d+[hms])+|\\d+:\\d{2}(:\\d{2})?");
+    }
+
+    private static long unitSeconds(String t) {
+        if (t.contains(":")) {
+            String[] p = t.split(":");
+            return p.length == 2 ? Long.parseLong(p[0]) * 60 + Long.parseLong(p[1])
+                    : Long.parseLong(p[0]) * 3600 + Long.parseLong(p[1]) * 60 + Long.parseLong(p[2]);
+        }
+        long total = 0;
+        Matcher m = Pattern.compile("(?i)(\\d+)([hms])").matcher(t);
+        while (m.find()) {
+            long n = Long.parseLong(m.group(1));
+            char u = Character.toLowerCase(m.group(2).charAt(0));
+            total += u == 'h' ? n * 3600 : u == 'm' ? n * 60 : n;
+        }
+        return total;
+    }
+
+    /**
+     * Splits "Hydra King 5m 30s", "5m 30s Hydra King", "Hydra King 5:30" or "Hydra King 90s" into a time and a name.
+     * Several time pieces add up (5m 30s = 330 s). A lone plain number counts as minutes or seconds depending on
+     * plainIsMinutes. Returns null if the text holds no time.
+     */
+    static TimeAndName splitTimeAndName(String spec, boolean plainIsMinutes) {
+        String[] tok = spec.trim().split("\\s+");
+        if (tok.length == 0 || tok[0].isEmpty()) return null;
+        long plainUnit = plainIsMinutes ? 60 : 1;
+        long secs = 0;
+        int i = tok.length - 1;
+        int n = 0;
+        while (i >= 1 && isUnitTime(tok[i])) {   // time pieces at the end
+            secs += unitSeconds(tok[i]);
+            i--;
+            n++;
+        }
+        if (n > 0) return new TimeAndName(secs, String.join(" ", Arrays.copyOfRange(tok, 0, i + 1)));
+        String last = tok[tok.length - 1];
+        if (tok.length >= 2 && last.matches("\\d{1,5}")) {
+            return new TimeAndName(Long.parseLong(last) * plainUnit, String.join(" ", Arrays.copyOfRange(tok, 0, tok.length - 1)));
+        }
+        i = 0;
+        secs = 0;
+        n = 0;
+        while (i < tok.length - 1 && isUnitTime(tok[i])) {   // time pieces at the start
+            secs += unitSeconds(tok[i]);
+            i++;
+            n++;
+        }
+        if (n > 0) return new TimeAndName(secs, String.join(" ", Arrays.copyOfRange(tok, i, tok.length)));
+        if (tok.length >= 2 && tok[0].matches("\\d{1,5}")) {
+            return new TimeAndName(Long.parseLong(tok[0]) * plainUnit, String.join(" ", Arrays.copyOfRange(tok, 1, tok.length)));
+        }
+        return null;
+    }
+
+    /**
+     * /bt start: "Hydra King 5m 30s", "5m 30s Hydra King", "Hydra King 90s" (a lone number is seconds), or just
+     * "Hydra King" to use that boss's respawn time. The name is matched loosely, like /bt timers.
+     */
+    public String startTimerFromText(String spec) {
+        TimeAndName tn = splitTimeAndName(spec, false);
+        String name = tn != null ? tn.name() : spec.trim();
+        if (name.isBlank()) {
+            return "Use: /bt start <boss name> [time]   (time like 5m 30s, 90s, 5:30 or 1h; leave it out to use the boss's respawn time)";
+        }
+        BossMatch m = findBoss(name);
+        if (m.names().size() > 1) return "Which one? " + String.join(", ", m.names()) + ". Type more of the name.";
+        String shown;
+        String note = "";
+        if (m.names().isEmpty()) {
+            shown = name.trim();
+            note = " (new name)";
+        } else {
+            shown = m.names().get(0);
+            if (!m.exact()) note = " (matched \"" + name.trim() + "\")";
+        }
+        String k = key(shown);
+        long secs = tn != null ? tn.seconds() : respawnFor(k);
+        if (secs < 1 || secs > 7 * 86_400L) return "Pick a time between 1 second and 7 days.";
+        rememberName(k, shown, false);
+        startTimerKey(k, secs * 1000L);
+        return "Timer started for " + shown + ": " + fmt(secs * 1000L) + note + (tn == null ? " (its respawn time)." : ".");
+    }
+
+    /** Recent lines that sound like a kill but matched no pattern, for /bt unmatched. */
+    public List<String> unmatchedKillLines() {
+        List<String> out = new ArrayList<>(unmatchedKills);
+        if (out.isEmpty()) out.add("No unrecognised kill-like messages so far.");
+        else out.add(0, "Messages that sound like a boss kill but were not recognised (newest last). If one is a boss death, send it to me:");
+        return out;
     }
 
     /** Removes your manual time for a boss so it goes back to the wiki / built-in / default time. */

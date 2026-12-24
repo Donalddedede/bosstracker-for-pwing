@@ -85,6 +85,8 @@ the number in use for every boss and where it came from.
 - Ruble balance: the scoreboard sidebar line `Rubles: * 408.96k` (read client-side, shown rounded).
 - Buff price: `Click again to buy +50% Rubles for 15 minutes for 2,500 Rubles.` (shown before you confirm).
 - Ruble buff: `Ruble Shop » +100% Rubles from kills for 15m.` starts it, `Ruble Shop » Your Ruble buff has worn off.` ends it.
+- Server-wide kill announcements, which also cover kills by other players: `[Broadcast] Looks like someone killed Loki, I think it was <player>`,
+  `... has been slain by ...`, `... got killed by ...`, `... has been banished by ...`.
 - Boss names can contain spaces (`Floating Lich King got killed by ...`).
 
 ## Still guesses (not in the log yet)

@@ -7,7 +7,9 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 ## Features
 
 **1. Boss respawn timers**
-- Starts a countdown when your chat shows a boss kill (`<Boss> got killed by <you>`).
+- Starts a countdown when your chat shows a boss kill (`<Boss> got killed by <you>`), and also when the server announces a kill by
+  ANOTHER player (the `[Broadcast] Looks like someone killed ...` messages). Other players' kills only start timers; statistics
+  still count just your own. If a boss still does not track, `/bt unmatched` lists kill-like messages the mod did not recognise.
 - Opening a boss's wiki page reads the live "Respawn 28m 2s" line and sets that boss's timer to match.
 - Timers are drawn on the HUD, and a chat note appears when a boss should have respawned.
 - Timers survive restarting the game.
@@ -26,7 +28,7 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 - `/bt timers` lists the respawn time used for every boss and where it came from.
 - `/bt timers add Hydra King 3m` sets a boss's time (or adds a new boss); `/bt timers edit ...` changes one that already
   exists; `/bt timers remove Hydra King` goes back to the built-in/wiki time. The time can come first or last and can be
-  `20m`, `1h30m`, `90s` or just `20` (minutes).
+  `20m`, `5m 30s`, `1h30m`, `5:30`, `90s` or just `20` (minutes).
 - Press Tab while typing a name to complete it from the known bosses. Partial names and small typos are matched too
   ("hydr" or "Hidra King" find Hydra King); if several bosses fit, it lists them instead of guessing.
 - Your times win over the wiki and the built-in list, and are saved in `config.json`. They apply from the next kill.
@@ -94,7 +96,8 @@ small areas of code: reading chat and wiki text (`Tracker.java`, `BossTrackerCli
 | `/bt stats` or `/bt gui` | Open the statistics window |
 | `/bt stats <boss>` | One boss, in chat |
 | `/bt textstats` | All-boss summary, in chat |
-| `/bt start <seconds> <boss>` | Start a timer by hand |
+| `/bt start <boss> [time]` | Start a timer by hand: `5m 30s`, `90s`, `5:30`, `1h`; no time = the boss's respawn time |
+| `/bt unmatched` | Kill-like messages the mod did not recognise |
 | `/bt clear [boss]` | Clear one or all timers |
 | `/bt hotbar save / restore / show / clear` | Hotbar layout (alias: `/bt hand ...`) |
 | `/bt hotbar auto on / off` | Automatic hotbar restore (default off) |

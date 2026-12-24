@@ -39,12 +39,17 @@ final class HudRenderer {
     /** Draws the block with its top-left corner at (x, y), kept on screen. Returns where it ended up, or null if empty. */
     static Rect draw(GuiGraphicsExtractor g, Minecraft mc, Config c, List<Tracker.HudLine> all, String warning, int x, int y) {
         List<Tracker.HudLine> lines = new ArrayList<>();
+        int hidden = 0;
         for (Tracker.HudLine l : all) {
             if (l.kind() == Tracker.KIND_BUFF && !c.hudShowBuff) continue;
             if (l.kind() == Tracker.KIND_READY && !c.hudShowRespawned) continue;
-            if (lines.size() >= Math.max(1, c.hudMaxLines)) break;
+            if (lines.size() >= Math.max(1, c.hudMaxLines)) {
+                hidden++;
+                continue;
+            }
             lines.add(l);
         }
+        if (hidden > 0) lines.add(new Tracker.HudLine("+" + hidden + " more (/bt status)", Tracker.KIND_SESSION, 0L));
         if (lines.isEmpty() && warning == null) return null;
 
         int lineH = mc.font.lineHeight + 1;

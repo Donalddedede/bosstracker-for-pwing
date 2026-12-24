@@ -246,6 +246,10 @@ public final class BossTrackerClient implements ClientModInitializer {
                 }))
                 .then(hotbarNode("hotbar"))
                 .then(hotbarNode("hand"))
+                .then(ClientCommands.literal("unmatched").executes(c -> {
+                    tracker.unmatchedKillLines().forEach(l -> reply(c.getSource(), l));
+                    return 1;
+                }))
                 .then(ClientCommands.literal("timers")
                         .executes(c -> {
                             tracker.intervalLines().forEach(l -> reply(c.getSource(), l));
@@ -389,14 +393,12 @@ public final class BossTrackerClient implements ClientModInitializer {
                             return 1;
                         })))
                 .then(ClientCommands.literal("start")
-                        .then(ClientCommands.argument("seconds", IntegerArgumentType.integer(1))
-                                .then(ClientCommands.argument("boss", StringArgumentType.greedyString()).executes(c -> {
-                                    String boss = StringArgumentType.getString(c, "boss");
-                                    int secs = IntegerArgumentType.getInteger(c, "seconds");
-                                    tracker.startTimer(boss, secs * 1000L);
-                                    reply(c.getSource(), "Timer started for " + boss + " (" + Tracker.fmt(secs * 1000L) + ").");
+                        .then(ClientCommands.argument("boss and time", StringArgumentType.greedyString())
+                                .suggests(BossTrackerClient::bossSuggestions)
+                                .executes(c -> {
+                                    reply(c.getSource(), tracker.startTimerFromText(StringArgumentType.getString(c, "boss and time")));
                                     return 1;
-                                }))))
+                                })))
                 .then(ClientCommands.literal("clear")
                         .executes(c -> {
                             tracker.clearTimers();
